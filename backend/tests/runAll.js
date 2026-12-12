@@ -24,6 +24,9 @@ const tests = [
   "./validation.test.js",
   "./validatePdf.test.js",
   "./requireValidPdf.test.js",
+  "./pdfHierarchicalSummarizer.test.js",
+  "./pageAwareChunkText.test.js",
+  "./pdfRoutesCompatibility.test.js",
 ];
 
 async function main() {

@@ -5,131 +5,133 @@ const { groq, MODEL } = require("../services/groqClient");
 const env = require("../config/env");
 const { getGeminiClient } = require("../services/geminiClient");
 const {
-  PDF_SUMMARY_SYSTEM_PROMPT,
+  PDF_CHUNK_SUMMARY_SYSTEM_PROMPT,
+  PDF_COMBINED_SUMMARY_SYSTEM_PROMPT,
   FLASHCARDS_SYSTEM_PROMPT,
 } = require("../services/prompts");
+const { summarizePdfDocument } = require("../services/pdfHierarchicalSummarizer");
+const { extractPdfPages, getExtractedTextLength } = require("../utils/pdfPageExtractor");
+const { chunkPdfPages } = require("../utils/pageAwareChunkText");
 const cleanupUpload = require("../utils/cleanupUpload");
 const handlePdfUpload = require("../middleware/handlePdfUpload");
 const { LIMITS } = require("../utils/validation");
 const router = express.Router();
 
+const PDF_SUMMARY_CONCURRENCY = 2;
+const PDF_MAX_SUMMARY_CHUNKS = 250;
+const PDF_EXTRACTION_DEADLINE_MS = 60 * 1000;
+
+function withDeadline(promise, timeoutMs, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(message), { code: "PDF_DEADLINE_EXCEEDED" })), timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function geminiTextGenerator(ai, systemInstruction) {
+  return async (contents, { signal } = {}) => {
+    const response = await ai.models.generateContent({
+      model: env.QUIZ_MODEL,
+      contents,
+      config: { systemInstruction, abortSignal: signal },
+    });
+    return response.text;
+  };
+}
+
+function groqTextGenerator(systemInstruction) {
+  return async (contents, { signal } = {}) => {
+    const completion = await groq.chat.completions.create({
+      messages: [
+        { role: "system", content: systemInstruction },
+        { role: "user", content: contents },
+      ],
+      model: MODEL,
+    }, { signal });
+    return completion.choices[0]?.message?.content;
+  };
+}
 
 router.post("/upload-pdf", handlePdfUpload, async (req, res) => {
   const requestStartedAt = Date.now();
 
   try {
-    console.log("[PDF] Summary request received");
-
     if (!req.file) {
       return res.status(400).json({ error: "No PDF uploaded" });
     }
 
-    const extractionStartedAt = Date.now();
-
+    console.log("[PDF] Full-document summary request received");
     const dataBuffer = await fs.promises.readFile(req.file.path);
-    const pdfData = await pdfParse(dataBuffer);
-
-    console.log(
-      `[PDF] Text extraction completed in ${Date.now() - extractionStartedAt} ms`
+    const extractionStartedAt = Date.now();
+    // pdf-parse v1 does not expose an AbortSignal/cancellation option. This
+    // deadline stops waiting for extraction, but the parser may continue in the
+    // background until it finishes; do not treat Promise.race as cancellation.
+    const extraction = await withDeadline(
+      extractPdfPages(dataBuffer),
+      PDF_EXTRACTION_DEADLINE_MS,
+      "PDF text extraction deadline exceeded"
     );
-    const extractedText = typeof pdfData.text === "string" ? pdfData.text : "";
-    if (extractedText.length > LIMITS.extractedTextChars) {
+    const extractedTextLength = getExtractedTextLength(extraction.pages);
+
+    if (extractedTextLength > LIMITS.extractedTextChars) {
       return res.status(413).json({
         error: "This PDF contains too much text to process safely.",
       });
     }
-    const text = extractedText.slice(0, 4000);
+    if (extractedTextLength === 0) {
+      return res.status(400).json({ error: "No readable text found in this PDF" });
+    }
 
-    if (!text.trim()) {
-      return res.status(400).json({
-        error: "No readable text found in this PDF",
+    const chunks = chunkPdfPages(extraction.pages);
+    if (chunks.length === 0) {
+      return res.status(400).json({ error: "No readable text found in this PDF" });
+    }
+    if (chunks.length > Math.min(LIMITS.documentChunks, PDF_MAX_SUMMARY_CHUNKS)) {
+      return res.status(413).json({
+        error: "This PDF contains too many sections to summarize safely.",
       });
     }
 
+    console.log(
+      `[PDF] Extracted ${extractedTextLength} characters from ${extraction.pageCount} pages into ${chunks.length} sections in ${Date.now() - extractionStartedAt} ms`
+    );
+
     const ai = getGeminiClient();
+    const summarizeWithGemini = geminiTextGenerator(ai, PDF_CHUNK_SUMMARY_SYSTEM_PROMPT);
+    const combineWithGemini = geminiTextGenerator(ai, PDF_COMBINED_SUMMARY_SYSTEM_PROMPT);
+    const summarizeWithGroq = groqTextGenerator(PDF_CHUNK_SUMMARY_SYSTEM_PROMPT);
+    const combineWithGroq = groqTextGenerator(PDF_COMBINED_SUMMARY_SYSTEM_PROMPT);
 
-   
-
-let summary;
-
-try {
-    const geminiStartedAt = Date.now();
-  console.log("[PDF] Gemini summary generation started");
-  const response = await ai.models.generateContent({
-    model: env.QUIZ_MODEL,
-    contents: text,
-    config: {
-      systemInstruction: PDF_SUMMARY_SYSTEM_PROMPT,
-    },
-  });
+    const result = await summarizePdfDocument({
+      chunks,
+      summarizeChunk: ({ prompt, signal }) => summarizeWithGemini(prompt, { signal }),
+      combineSummaries: ({ prompt, signal }) => combineWithGemini(prompt, { signal }),
+      fallbackSummarizeChunk: ({ prompt, signal }) => summarizeWithGroq(prompt, { signal }),
+      fallbackCombineSummaries: ({ prompt, signal }) => combineWithGroq(prompt, { signal }),
+      concurrency: PDF_SUMMARY_CONCURRENCY,
+    });
 
     console.log(
-    `[PDF] Gemini completed in ${Date.now() - geminiStartedAt} ms`
-  );
-
-  summary = response.text;
-} catch (error) {
-
-const isTemporaryGeminiFailure =
-  error.status === 429 ||
-  error.status === 503 ||
-  error.status === 504 ||
-  error.name === "TimeoutError" ||
-  error.name === "AbortError" ||
-  error.code === "ETIMEDOUT" ||
-  error.code === "ECONNABORTED" ||
-  error.message?.includes("DEADLINE_EXCEEDED");
-
-
-  if (!isTemporaryGeminiFailure) {
-    throw error;
-  }
-
-  console.warn(
-    "[PDF] Gemini temporarily unavailable or timed out. Falling back to Groq."
-  );
-
-  console.warn(
-    "Gemini temporarily unavailable. Falling back to Groq for PDF summary."
-  );
-  const groqStartedAt = Date.now();
-  console.log("[PDF] Groq fallback started");
-
-  const completion = await groq.chat.completions.create({
-
-    messages: [
-      {
-        role: "system",
-        content: PDF_SUMMARY_SYSTEM_PROMPT,
-      },
-      {
-        role: "user",
-        content: `Summarize the following PDF text:\n\n${text}`,
-      },
-    ],
-    model: MODEL,
-  });
-
-  console.log(
-    `[PDF] Groq completed in ${Date.now() - groqStartedAt} ms`
-  );
-
-  summary = completion.choices[0]?.message?.content;
-}
-
-    if (!summary) {
-      throw new Error("Gemini returned an empty PDF summary");
-    }
-
-        console.log(
-      `[PDF] Summary request completed in ${Date.now() - requestStartedAt} ms`
+      `[PDF] Summary completed in ${Date.now() - requestStartedAt} ms (${result.succeededChunks}/${result.totalChunks} sections)`
     );
 
-    return res.json({ summary });
+    return res.status(200).json({
+      summary: result.summary,
+      complete: result.complete,
+      totalChunks: result.totalChunks,
+      succeededChunks: result.succeededChunks,
+      failedChunks: result.failedChunks,
+      pendingChunks: result.pendingChunks,
+      combination: result.combination,
+      pageAware: extraction.pageAware && result.pageAware,
+      pageCount: extraction.pageCount,
+      extractionStatus: extraction.extractionStatus,
+      extractionFallback: extraction.fallbackReason || undefined,
+    });
   } catch (error) {
-        console.error(
-      `[PDF] Summary request failed after ${Date.now() - requestStartedAt} ms`
-    );
     console.error("PDF SUMMARY ERROR:", {
       status: error.status,
       code: error.code,
@@ -138,28 +140,27 @@ const isTemporaryGeminiFailure =
 
     return res.status(500).json({
       error: "PDF processing failed",
+      ...(error.code === "PDF_SUMMARY_ALL_CHUNKS_FAILED" ? {
+        complete: false,
+        failedChunks: error.failedChunks || [],
+        pendingChunks: error.pendingChunks || [],
+      } : {}),
     });
   } finally {
-    if (req.file) {
-      cleanupUpload(req.file.path);
-    }
+    if (req.file) cleanupUpload(req.file.path);
   }
 });
-
-
 
 router.post(
   "/generate-flashcards",
   handlePdfUpload,
   async (req, res) => {
     try {
-     if (!req.file) {
-  return res.status(400).json({ error: "No PDF uploaded." });
-}
+      if (!req.file) {
+        return res.status(400).json({ error: "No PDF uploaded." });
+      }
 
-const filePath = req.file.path;
-
-      const dataBuffer = await fs.promises.readFile(filePath);
+      const dataBuffer = await fs.promises.readFile(req.file.path);
       const pdfData = await pdfParse(dataBuffer);
       const extractedText = typeof pdfData.text === "string" ? pdfData.text : "";
       if (extractedText.length > LIMITS.extractedTextChars) {
@@ -170,17 +171,10 @@ const filePath = req.file.path;
 
       const completion = await groq.chat.completions.create({
         messages: [
-          {
-            role: "system",
-            content: FLASHCARDS_SYSTEM_PROMPT,
-          },
+          { role: "system", content: FLASHCARDS_SYSTEM_PROMPT },
           {
             role: "user",
-            content: `
-Create flashcards from this:
-
-${extractedText.slice(0, 3000)}
-`,
+            content: `\nCreate flashcards from this:\n\n${extractedText.slice(0, 3000)}\n`,
           },
         ],
         model: MODEL,
@@ -196,30 +190,24 @@ ${extractedText.slice(0, 3000)}
         .replace(/\s*```$/, "");
       const flashcards = JSON.parse(normalizedResponse);
       if (
-        !Array.isArray(flashcards) ||
-        flashcards.length === 0 ||
-        flashcards.length > 100 ||
-        flashcards.some(
-          (card) =>
-            !card ||
-            typeof card.question !== "string" ||
-            typeof card.answer !== "string" ||
-            !card.question.trim() ||
-            !card.answer.trim()
+        !Array.isArray(flashcards)
+        || flashcards.length === 0
+        || flashcards.length > 100
+        || flashcards.some(
+          (card) => !card
+            || typeof card.question !== "string"
+            || typeof card.answer !== "string"
+            || !card.question.trim()
+            || !card.answer.trim()
         )
       ) {
         throw new Error("Groq returned invalid flashcard data");
       }
 
-      res.json({
-        flashcards,
-      });
+      res.json({ flashcards });
     } catch (error) {
       console.error("FLASHCARD GENERATION ERROR:", error.code || error.message);
-
-      res.status(500).json({
-        error: "Flashcard generation failed",
-      });
+      res.status(500).json({ error: "Flashcard generation failed" });
     } finally {
       if (req.file) cleanupUpload(req.file.path);
     }

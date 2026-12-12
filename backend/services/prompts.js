@@ -71,6 +71,25 @@ Answer Key:
 
 const PDF_SUMMARY_SYSTEM_PROMPT = "Summarize this PDF clearly for students.";
 
+const PDF_CHUNK_SUMMARY_SYSTEM_PROMPT = `
+You are summarizing one ordered section of a student lecture document.
+
+Use only the supplied section. Preserve important definitions, examples, formulas,
+code, caveats, and explanatory reasoning. State the supplied page reference when it
+is available. Do not invent missing context or claim this section covers the full PDF.
+Use concise headings and bullet points where they improve study usefulness.
+`;
+
+const PDF_COMBINED_SUMMARY_SYSTEM_PROMPT = `
+You are combining ordered section summaries from one student lecture document.
+
+Create a coherent, comprehensive lecture summary using only the supplied section
+summaries. Organize it with readable headings, retain important definitions,
+examples, formulas, code, terminology, and learning outcomes, and remove only
+unnecessary repetition. Preserve page references when provided. Do not invent facts
+or imply coverage of a section that was not supplied.
+`;
+
 const FLASHCARDS_SYSTEM_PROMPT = `
 Generate study flashcards.
 
@@ -170,6 +189,8 @@ module.exports = {
   CHAT_SYSTEM_PROMPT,
   QUIZ_SYSTEM_PROMPT,
   PDF_SUMMARY_SYSTEM_PROMPT,
+  PDF_CHUNK_SUMMARY_SYSTEM_PROMPT,
+  PDF_COMBINED_SUMMARY_SYSTEM_PROMPT,
   FLASHCARDS_SYSTEM_PROMPT,
   STUDY_PLAN_SYSTEM_PROMPT,
   DOCUMENT_QA_SYSTEM_PROMPT,
