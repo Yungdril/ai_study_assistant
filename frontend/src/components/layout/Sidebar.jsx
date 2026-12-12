@@ -45,9 +45,12 @@ export default function Sidebar({
           }}
           className="mb-8 flex items-center gap-3 rounded-xl px-2 py-3 text-left"
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-violet-600 text-xl shadow-lg shadow-blue-950/40">
-            ✦
-          </span>
+          <img
+            src="/smartpal-logo1.png"
+            alt=""
+            aria-hidden="true"
+            className="h-10 w-10 shrink-0 rounded-xl object-contain"
+          />
           <span className="min-w-0">
             <span className="block text-base font-semibold tracking-tight text-white">
               SmartPal

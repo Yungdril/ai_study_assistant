@@ -2,37 +2,13 @@ import { useState } from "react";
 import { useAuth } from "../../hooks/useAuth";
 import { resetPassword } from "../../firebase/auth";
 
-function SmartPalLogo({ className = "h-12 w-12" }) {
+function SmartPalLogo({ className = "h-auto w-full max-w-[360px]" }) {
   return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
+    <img
+      src="/smartpal-logo2.png"
+      alt="SmartPal. Study Smarter. Learn Better."
       className={className}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="smartpal-gradient" x1="8" y1="8" x2="56" y2="56">
-          <stop offset="0%" stopColor="#818CF8" />
-          <stop offset="100%" stopColor="#22D3EE" />
-        </linearGradient>
-      </defs>
-      <rect x="3" y="3" width="58" height="58" rx="19" fill="#151D38" />
-      <path
-        d="M13 23.5C20 20 26 21 32 25V47C26 43 20 42 13 45V23.5Z"
-        fill="url(#smartpal-gradient)"
-      />
-      <path
-        d="M51 23.5C44 20 38 21 32 25V47C38 43 44 42 51 45V23.5Z"
-        fill="url(#smartpal-gradient)"
-        opacity=".75"
-      />
-      <path d="M32 25V47" stroke="#E0F2FE" strokeWidth="2" />
-      <path
-        d="M43 10L45.5 16.5L52 19L45.5 21.5L43 28L40.5 21.5L34 19L40.5 16.5L43 10Z"
-        fill="#67E8F9"
-      />
-      <circle cx="19" cy="15" r="2" fill="#A5B4FC" />
-    </svg>
+    />
   );
 }
 
@@ -181,12 +157,8 @@ async function handlePasswordReset() {
             className="absolute -right-12 top-36 h-40 w-40 rounded-full border border-indigo-300/20"
           />
 
-          <div className="relative flex items-center gap-3">
+          <div className="relative w-full max-w-[360px]">
             <SmartPalLogo />
-            <div>
-              <p className="text-lg font-bold tracking-tight">SmartPal</p>
-              <p className="text-xs text-slate-400">Your AI study companion</p>
-            </div>
           </div>
 
           <div className="relative max-w-md py-12">
@@ -228,11 +200,9 @@ async function handlePasswordReset() {
 
         <section className="flex items-center justify-center p-6 sm:p-10 lg:p-12">
           <div className="w-full max-w-sm">
-            <div className="mb-8 flex items-center gap-3 lg:hidden">
-              <SmartPalLogo className="h-11 w-11" />
-              <div>
-                <p className="text-lg font-bold">SmartPal</p>
-                <p className="text-xs text-slate-400">Your AI study companion</p>
+            <div className="mb-8 flex w-full justify-center lg:hidden">
+              <div className="w-full max-w-[280px]">
+                <SmartPalLogo />
               </div>
             </div>
 

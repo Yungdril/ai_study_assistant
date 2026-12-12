@@ -23,6 +23,14 @@ function run() {
     /role is invalid/
   );
   assert.throws(
+    () => validateChatMessages([{ role: "user", content: { text: "not a string" } }]),
+    /content must be a string/
+  );
+  assert.throws(
+    () => validateChatMessages([{ role: "user", content: 42 }]),
+    /content must be a string/
+  );
+  assert.throws(
     () => validateChatMessages([
       { role: "user", content: "x".repeat(LIMITS.chatMessageChars + 1) },
     ]),
