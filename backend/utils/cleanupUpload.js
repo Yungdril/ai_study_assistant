@@ -11,7 +11,7 @@ function cleanupUpload(filePath) {
   if (!filePath) return;
   fs.unlink(filePath, (err) => {
     if (err && err.code !== "ENOENT") {
-      console.log("Cleanup error:", err.message);
+      console.error("Cleanup error:", err.code || err.message);
     }
   });
 }

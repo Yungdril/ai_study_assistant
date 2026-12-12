@@ -1,6 +1,7 @@
 const express = require("express");
 const { groq, MODEL } = require("../services/groqClient");
 const { CHAT_SYSTEM_PROMPT } = require("../services/prompts");
+const { validateChatMessages, sendValidationError } = require("../utils/validation");
 
 const router = express.Router();
 
@@ -10,28 +11,19 @@ router.get("/chat", (req, res) => {
 
 router.post("/chat", async (req, res) => {
   try {
-    const { messages, message } = req.body;
+    const { messages, message } = req.body || {};
 
     const incomingMessages = Array.isArray(messages)
       ? messages
       : [{ role: "user", content: message }];
 
-    console.log(
-  "RAW INCOMING:",
-  incomingMessages.map((msg) => ({
-    role: msg.role,
-    content: msg.content,
-    contentType: typeof msg.content,
-  }))
-);
-
-const chatMessages = incomingMessages.map((msg) => ({
-  role: msg.role === "assistant" ? "assistant" : "user",
-  content:
-    typeof msg.content === "string"
-      ? msg.content
-      : JSON.stringify(msg.content ?? ""),
-}));
+    let chatMessages;
+    try {
+      chatMessages = validateChatMessages(incomingMessages);
+    } catch (error) {
+      if (sendValidationError(res, error)) return;
+      throw error;
+    }
 
     const groqMessages = [
       {
@@ -41,28 +33,21 @@ const chatMessages = incomingMessages.map((msg) => ({
       ...chatMessages,
     ];
 
-    console.log(
-      "MESSAGE TYPES:",
-      groqMessages.map((msg) => ({
-        role: msg.role,
-        contentType: typeof msg.content,
-        content: msg.content,
-      }))
-    );
-
     const completion = await groq.chat.completions.create({
       messages: groqMessages,
       model: MODEL,
     });
 
+    const reply = completion.choices[0]?.message?.content;
+    if (typeof reply !== "string" || !reply.trim()) {
+      throw new Error("Groq returned an empty chat response");
+    }
+
     res.json({
-      reply: completion.choices[0].message.content,
+      reply,
     });
   } catch (error) {
-    console.log(
-      "CHAT ERROR:",
-      error.response?.data || error.message || error
-    );
+    console.error("CHAT ERROR:", error.code || error.message);
 
     res.status(500).json({
       error: "Something went wrong",

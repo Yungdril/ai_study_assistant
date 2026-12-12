@@ -20,8 +20,11 @@ service cloud.firestore {
     // --- Legacy flat chat history (pre-Phase-1) ---
     // Each doc: { userId, userMessage, aiReply, createdAt }
     match /messages/{messageId} {
-      allow read, update, delete: if request.auth != null
+      allow read, delete: if request.auth != null
         && request.auth.uid == resource.data.userId;
+      allow update: if request.auth != null
+        && request.auth.uid == resource.data.userId
+        && request.resource.data.userId == resource.data.userId;
       allow create: if request.auth != null
         && request.auth.uid == request.resource.data.userId;
     }
@@ -29,8 +32,11 @@ service cloud.firestore {
     // --- Phase 1: conversations ---
     // Each doc: { userId, title, model, createdAt, updatedAt }
     match /conversations/{conversationId} {
-      allow read, update, delete: if request.auth != null
+      allow read, delete: if request.auth != null
         && request.auth.uid == resource.data.userId;
+      allow update: if request.auth != null
+        && request.auth.uid == resource.data.userId
+        && request.resource.data.userId == resource.data.userId;
       allow create: if request.auth != null
         && request.auth.uid == request.resource.data.userId;
 

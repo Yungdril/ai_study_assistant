@@ -80,6 +80,56 @@ function withMockedGroqRoutes(mockAnswer, fn) {
 async function run() {
   documentStore._resetForTests();
 
+  // A Firestore read outage must be reported as temporary unavailability,
+  // rather than leaking into a generic 500 or leaving the request unresolved.
+  await withMockedGroqRoutes("unused", async (documentsRoutes, calls) => {
+    const originalLoad = documentStore.getDocumentForUserAsync;
+    documentStore.getDocumentForUserAsync = async () => {
+      const error = new Error("Firestore unavailable");
+      error.code = "unavailable";
+      throw error;
+    };
+
+    try {
+      const app = express();
+      app.use(express.json());
+      app.use((req, res, next) => {
+        req.user = { uid: "test-user-1" };
+        next();
+      });
+      app.use(documentsRoutes);
+
+      await withServer(app, async (baseUrl) => {
+        const requests = [
+          ["chat", { question: "What is this about?" }],
+          ["explain", { question: "What is this about?" }],
+          [
+            "study-chat",
+            { messages: [{ role: "user", content: "What is this about?" }] },
+          ],
+        ];
+
+        for (const [operation, body] of requests) {
+          const res = await fetch(
+            `${baseUrl}/documents/staging-doc/${operation}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body),
+            }
+          );
+          assert.equal(res.status, 503, `${operation} should return 503`);
+          assert.deepEqual(await res.json(), {
+            error: "Document storage is temporarily unavailable. Please try again.",
+          });
+        }
+      });
+      assert.equal(calls.length, 0, "Firestore outage must not reach Groq");
+    } finally {
+      documentStore.getDocumentForUserAsync = originalLoad;
+    }
+  });
+
   // --- 404: missing/expired document, mocked Groq never called ---------
   await withMockedGroqRoutes("unused", async (documentsRoutes, calls) => {
     const app = express();

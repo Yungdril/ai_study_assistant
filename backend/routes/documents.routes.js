@@ -15,6 +15,12 @@ const {
 } = require("../utils/buildStudyChatPrompt");
 const documentStore = require("../services/documentStore");
 const requireValidPdf = require("../middleware/requireValidPdf");
+const {
+  LIMITS,
+  validateQuestion,
+  validateChatMessages,
+  sendValidationError,
+} = require("../utils/validation");
 const router = express.Router();
 
 // A cleaned document needs at least this many characters to be worth
@@ -25,6 +31,20 @@ const MIN_DOCUMENT_TEXT_LENGTH = 50;
 // How many chunks of context to send to Groq per question. Kept small and
 // fixed so we never send the whole document — only the most relevant slice.
 const RETRIEVAL_TOP_N = 4;
+
+async function loadDocumentForUser(req, res, documentId, operation) {
+  try {
+    return {
+      doc: await documentStore.getDocumentForUserAsync(documentId, req.user.uid),
+    };
+  } catch (error) {
+    console.error(`${operation} DOCUMENT LOAD ERROR:`, error.code || error.message);
+    res.status(503).json({
+      error: "Document storage is temporarily unavailable. Please try again.",
+    });
+    return { failed: true };
+  }
+}
 
 // Manually invoke multer so its errors (e.g. file too large) come back in
 // the same JSON error shape as the rest of this route, rather than falling
@@ -37,7 +57,7 @@ function handleDocumentUpload(req, res, next) {
         error: "PDF is too large. Please upload a file under 20MB.",
       });
     }
-    console.log("DOCUMENT UPLOAD ERROR:", err.message || err);
+    console.error("DOCUMENT UPLOAD ERROR:", err.code || "upload_failed");
     return res.status(400).json({ error: "Could not process the uploaded file." });
   });
 }
@@ -51,9 +71,15 @@ router.post(
   }
 
   try {
-    const dataBuffer = fs.readFileSync(req.file.path);
+    const dataBuffer = await fs.promises.readFile(req.file.path);
     const pdfData = await pdfParse(dataBuffer);
     const cleanedText = cleanExtractedText(pdfData.text);
+
+    if (cleanedText.length > LIMITS.extractedTextChars) {
+      return res.status(413).json({
+        error: "This PDF contains too much extracted text to process safely.",
+      });
+    }
 
     if (cleanedText.length < MIN_DOCUMENT_TEXT_LENGTH) {
       return res.status(422).json({
@@ -67,6 +93,16 @@ router.post(
         error: "This PDF doesn't contain enough readable text to create a study session.",
       });
     }
+    if (chunks.length > LIMITS.documentChunks) {
+      return res.status(413).json({
+        error: "This PDF contains too many sections to create a study session safely.",
+      });
+    }
+    if (chunks.some((chunk) => chunk.length > LIMITS.maxChunkChars)) {
+      return res.status(413).json({
+        error: "This PDF contains an oversized text section that cannot be stored safely.",
+      });
+    }
 
 const doc = documentStore.createDocument({
   fileName: req.file.originalname,
@@ -75,6 +111,19 @@ const doc = documentStore.createDocument({
   userId: req.user.uid,
 });
 
+    try {
+      await documentStore.persistDocument(doc.documentId);
+    } catch (persistenceError) {
+      documentStore.deleteDocument(doc.documentId);
+      console.error(
+        "DOCUMENT PERSISTENCE ERROR:",
+        persistenceError.code || persistenceError.message
+      );
+      return res.status(503).json({
+        error: "Could not save this document session. Please try again.",
+      });
+    }
+
     res.status(201).json({
       documentId: doc.documentId,
       fileName: doc.fileName,
@@ -82,7 +131,7 @@ const doc = documentStore.createDocument({
       chunkCount: doc.chunks.length,
     });
   } catch (error) {
-    console.log("DOCUMENT CREATE ERROR:", error.message || error);
+    console.error("DOCUMENT CREATE ERROR:", error.code || error.message);
     res.status(500).json({ error: "Could not process this PDF. Please try again." });
   } finally {
     cleanupUpload(req.file.path);
@@ -97,19 +146,26 @@ router.post("/documents/:documentId/chat", async (req, res) => {
     return res.status(400).json({ error: "Missing document ID." });
   }
 
- const doc = documentStore.getDocumentForUser(
-  documentId,
-  req.user.uid
-);
+  const documentResult = await loadDocumentForUser(
+    req,
+    res,
+    documentId,
+    "DOCUMENT CHAT"
+  );
+  if (documentResult.failed) return;
+  const { doc } = documentResult;
   if (!doc) {
     return res.status(404).json({
       error: "Document not found. It may have expired — please upload the PDF again.",
     });
   }
 
-  const trimmedQuestion = typeof question === "string" ? question.trim() : "";
-  if (!trimmedQuestion) {
-    return res.status(400).json({ error: "Please enter a question." });
+  let trimmedQuestion;
+  try {
+    trimmedQuestion = validateQuestion(question);
+  } catch (error) {
+    if (sendValidationError(res, error)) return;
+    throw error;
   }
 
   try {
@@ -137,7 +193,7 @@ router.post("/documents/:documentId/chat", async (req, res) => {
       sources: topChunks.map((chunk) => ({ chunkIndex: chunk.chunkIndex })),
     });
   } catch (error) {
-    console.log("DOCUMENT CHAT ERROR:", error.message || error);
+    console.error("DOCUMENT CHAT ERROR:", error.code || error.message);
     res.status(500).json({ error: "Answering this question failed. Please try again." });
   }
 });
@@ -155,19 +211,26 @@ router.post("/documents/:documentId/explain", async (req, res) => {
     return res.status(400).json({ error: "Missing document ID." });
   }
 
-  const doc = documentStore.getDocumentForUser(
-  documentId,
-  req.user.uid
-);
+  const documentResult = await loadDocumentForUser(
+    req,
+    res,
+    documentId,
+    "DOCUMENT EXPLAIN"
+  );
+  if (documentResult.failed) return;
+  const { doc } = documentResult;
   if (!doc) {
     return res.status(404).json({
       error: "Document not found. It may have expired — please upload the PDF again.",
     });
   }
 
-  const trimmedQuestion = typeof question === "string" ? question.trim() : "";
-  if (!trimmedQuestion) {
-    return res.status(400).json({ error: "Please enter what you'd like explained." });
+  let trimmedQuestion;
+  try {
+    trimmedQuestion = validateQuestion(question);
+  } catch (error) {
+    if (sendValidationError(res, error)) return;
+    throw error;
   }
 
   try {
@@ -187,16 +250,17 @@ router.post("/documents/:documentId/explain", async (req, res) => {
       sources: topChunks.map((chunk) => ({ chunkIndex: chunk.chunkIndex })),
     });
   } catch (error) {
-    console.log("DOCUMENT EXPLAIN ERROR:", error.message || error);
+    console.error("DOCUMENT EXPLAIN ERROR:", error.code || error.message);
     res.status(500).json({ error: "Explaining this failed. Please try again." });
   }
 });
 
 // Milestone 5, Phase 1 — Study Chat. Reuses the same document session,
 // chunking, and lexical retrieval as the Q&A and Explain endpoints above
-// (no new storage, no embeddings, no Firestore), but accepts and returns
+// (no new embeddings), but accepts and returns
 // multi-turn conversation: the client sends the full message history each
-// time (nothing is persisted server-side beyond the document's chunks),
+// time (the document session itself is persisted when Firebase Admin storage
+// is configured),
 // the latest user message drives retrieval, and the full history is passed
 // to Groq so follow-up questions can be understood in context. Never
 // touches /chat, the Q&A endpoint, or the Explain endpoint.
@@ -208,10 +272,14 @@ router.post("/documents/:documentId/study-chat", async (req, res) => {
     return res.status(400).json({ error: "Missing document ID." });
   }
 
-  const doc = documentStore.getDocumentForUser(
-  documentId,
-  req.user.uid
-)
+  const documentResult = await loadDocumentForUser(
+    req,
+    res,
+    documentId,
+    "DOCUMENT STUDY CHAT"
+  );
+  if (documentResult.failed) return;
+  const { doc } = documentResult;
   if (!doc) {
     return res.status(404).json({
       error: "Document not found. It may have expired — please upload the PDF again.",
@@ -222,7 +290,19 @@ router.post("/documents/:documentId/study-chat", async (req, res) => {
     return res.status(400).json({ error: "Please start the conversation with a question." });
   }
 
-  const sanitizedHistory = sanitizeConversationHistory(messages);
+  let boundedHistory;
+  try {
+    boundedHistory = validateChatMessages(messages, {
+      maxMessages: LIMITS.studyChatMessages,
+      maxMessageChars: LIMITS.studyChatMessageChars,
+      maxTotalChars: LIMITS.studyChatTotalChars,
+    });
+  } catch (error) {
+    if (sendValidationError(res, error)) return;
+    throw error;
+  }
+
+  const sanitizedHistory = sanitizeConversationHistory(boundedHistory);
   const latestUserMessage = getLatestUserMessage(sanitizedHistory);
 
   if (!latestUserMessage) {
@@ -246,7 +326,7 @@ router.post("/documents/:documentId/study-chat", async (req, res) => {
       sources: topChunks.map((chunk) => ({ chunkIndex: chunk.chunkIndex })),
     });
   } catch (error) {
-    console.log("DOCUMENT STUDY CHAT ERROR:", error.message || error);
+    console.error("DOCUMENT STUDY CHAT ERROR:", error.code || error.message);
     res.status(500).json({ error: "Answering this failed. Please try again." });
   }
 });

@@ -1,5 +1,6 @@
 
 const crypto = require("crypto");
+const documentPersistence = require("./documentPersistence");
 
 const documents = new Map();
 
@@ -7,7 +8,7 @@ const DOCUMENT_TTL_MS = 2 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 
 function isExpired(doc) {
-  return Date.now() - doc.createdAt > DOCUMENT_TTL_MS;
+  return Date.now() - doc.createdAt >= DOCUMENT_TTL_MS;
 }
 
 function createDocument({ fileName, pageCount, chunks, userId }) {
@@ -23,6 +24,7 @@ function createDocument({ fileName, pageCount, chunks, userId }) {
     pageCount,
     chunks,
     createdAt: Date.now(),
+    ttlMs: DOCUMENT_TTL_MS,
   };
 
   documents.set(documentId, doc);
@@ -56,9 +58,46 @@ function deleteDocument(documentId) {
   documents.delete(documentId);
 }
 
+async function persistDocument(documentId) {
+  const doc = getDocument(documentId);
+  if (!doc) return false;
+  return documentPersistence.saveDocument(doc);
+}
+
+async function getDocumentForUserAsync(documentId, userId) {
+  const cached = getDocumentForUser(documentId, userId);
+  if (cached) return cached;
+
+  const persisted = await documentPersistence.loadDocument(documentId, userId);
+  if (!persisted) return undefined;
+
+  const cachedDocument = {
+    ...persisted,
+    ttlMs: DOCUMENT_TTL_MS,
+  };
+  documents.set(documentId, cachedDocument);
+  return cachedDocument;
+}
+
+async function deleteDocumentAsync(documentId) {
+  deleteDocument(documentId);
+  await documentPersistence.deleteDocument(documentId);
+}
+
 function cleanupExpiredDocuments() {
   for (const [documentId, doc] of documents) {
     if (isExpired(doc)) documents.delete(documentId);
+  }
+}
+
+async function cleanupPersistedDocuments() {
+  try {
+    await documentPersistence.deleteExpiredDocuments();
+  } catch (error) {
+    console.error(
+      "DOCUMENT PERSISTENCE CLEANUP FAILED:",
+      error.code || error.message
+    );
   }
 }
 
@@ -67,10 +106,10 @@ let cleanupTimer = null;
 function startCleanupTimer() {
   if (cleanupTimer) return;
 
-  cleanupTimer = setInterval(
-    cleanupExpiredDocuments,
-    CLEANUP_INTERVAL_MS
-  );
+  cleanupTimer = setInterval(() => {
+    cleanupExpiredDocuments();
+    void cleanupPersistedDocuments();
+  }, CLEANUP_INTERVAL_MS);
 
   cleanupTimer.unref?.();
 }
@@ -94,7 +133,10 @@ module.exports = {
   createDocument,
   getDocument,
   getDocumentForUser,
+  getDocumentForUserAsync,
+  persistDocument,
   deleteDocument,
+  deleteDocumentAsync,
   cleanupExpiredDocuments,
   startCleanupTimer,
   stopCleanupTimer,

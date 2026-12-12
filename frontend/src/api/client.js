@@ -1,9 +1,18 @@
 import axios from "axios";
 import { auth } from "../firebase/config";
 
-// Falls back to the previous production URL when no API URL is configured.
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "https://smartpal.onrender.com";
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+const isStagingBuild = import.meta.env.VITE_DEPLOYMENT_ENV === "staging";
+
+if (isStagingBuild && !configuredApiBaseUrl) {
+  throw new Error(
+    "VITE_API_BASE_URL must be configured for staging builds."
+  );
+}
+
+// Preserve the existing production fallback. Staging builds opt into the
+// explicit check above by setting VITE_DEPLOYMENT_ENV=staging.
+const API_BASE_URL = configuredApiBaseUrl || "https://smartpal.onrender.com";
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,

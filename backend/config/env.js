@@ -21,7 +21,7 @@ const env = {
 
 
   PORT: process.env.PORT || 5000,
-  SELF_URL: process.env.SELF_URL || "https://smartpal.onrender.com",
+  SELF_URL: process.env.SELF_URL || "",
 };
 
 module.exports = env;

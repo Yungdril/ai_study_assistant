@@ -6,12 +6,12 @@ const env = require("../config/env");
 // Uses HTTP locally and HTTPS when deployed.
 function startKeepAlive() {
   if (!env.SELF_URL) {
-    return;
+    return () => {};
   }
 
   const client = env.SELF_URL.startsWith("https://") ? https : http;
 
-  setInterval(() => {
+  const timer = setInterval(() => {
     client
       .get(env.SELF_URL, (res) => {
         console.log("Keep-alive ping:", res.statusCode);
@@ -20,6 +20,9 @@ function startKeepAlive() {
         console.log("Ping error:", err.message);
       });
   }, 14 * 60 * 1000); // ping every 14 minutes
+
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 module.exports = startKeepAlive;

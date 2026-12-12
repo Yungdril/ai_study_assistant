@@ -1,10 +1,14 @@
-// Basic centralized error handler. Individual routes still catch their own
-// errors and respond with the same shapes as before (to keep response
-// contracts unchanged); this only catches anything that slips through.
 function errorHandler(err, req, res, next) {
-  console.log("Unhandled error:", err);
+  console.error("Unhandled error:", {
+    code: err.code || "unknown",
+    status: err.statusCode || 500,
+    method: req.method,
+    path: req.path,
+  });
   if (res.headersSent) return next(err);
-  res.status(500).json({ error: "Something went wrong" });
+  res.status(err.statusCode || 500).json({
+    error: err.statusCode && err.statusCode < 500 ? err.message : "Something went wrong",
+  });
 }
 
 module.exports = errorHandler;

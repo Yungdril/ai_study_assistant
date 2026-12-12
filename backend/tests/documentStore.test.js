@@ -58,6 +58,22 @@ assert.equal(
     Date.now = realNow;
   }
 
+  // Expiry must be consistent with Firestore's >= expiration check at the
+  // exact boundary, not only after the TTL has elapsed.
+  const boundary = documentStore.createDocument({
+    fileName: "boundary.pdf",
+    pageCount: 1,
+    chunks: ["x"],
+    userId: "test-user-1",
+  });
+  const boundaryNow = Date.now;
+  Date.now = () => boundaryNow() + documentStore.DOCUMENT_TTL_MS;
+  try {
+    assert.equal(documentStore.getDocument(boundary.documentId), undefined);
+  } finally {
+    Date.now = boundaryNow;
+  }
+
   // cleanupExpiredDocuments sweeps out anything past the TTL.
   documentStore._resetForTests();
   documentStore.createDocument({ fileName: "a.pdf", pageCount: 1, chunks: ["y"], userId: "test-user-1", });

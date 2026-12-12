@@ -93,9 +93,13 @@ export function ConversationProvider({ children }) {
     }
   };
 
-  const sendMessage = async (text) => {
-    const trimmed = text.trim();
-    if (!trimmed || sending) return;
+  const sendMessage = async (text, options = {}) => {
+    const trimmed = typeof text === "string" ? text.trim() : "";
+    const apiText =
+      typeof options.apiText === "string" && options.apiText.trim()
+        ? options.apiText.trim()
+        : trimmed;
+    if (!trimmed || !apiText || sending) return;
 
     setPendingUserMessage(trimmed);
     setSending(true);
@@ -117,21 +121,14 @@ export function ConversationProvider({ children }) {
 
       const historyForApi = [
         ...recentHistory,
-        { role: "user", content: trimmed },
+        { role: "user", content: apiText },
       ];
-      console.log(
-  "HISTORY FOR API:",
-  JSON.stringify(historyForApi, null, 2)
-);
 
       const aiReply = await sendChatMessage(historyForApi);
 
       await appendTurn(conversationId, { userText: trimmed, aiReply });
     } catch (error) {
-      console.log(error);
-      alert(
-        "Message failed. Backend may be waking up, try again in 30 seconds."
-      );
+      console.error("Chat request failed:", error.code || error.message);
     } finally {
       setSending(false);
       setPendingUserMessage(null);

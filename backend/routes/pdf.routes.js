@@ -10,6 +10,7 @@ const {
 } = require("../services/prompts");
 const cleanupUpload = require("../utils/cleanupUpload");
 const handlePdfUpload = require("../middleware/handlePdfUpload");
+const { LIMITS } = require("../utils/validation");
 const router = express.Router();
 
 
@@ -25,13 +26,19 @@ router.post("/upload-pdf", handlePdfUpload, async (req, res) => {
 
     const extractionStartedAt = Date.now();
 
-    const dataBuffer = fs.readFileSync(req.file.path);
+    const dataBuffer = await fs.promises.readFile(req.file.path);
     const pdfData = await pdfParse(dataBuffer);
 
     console.log(
       `[PDF] Text extraction completed in ${Date.now() - extractionStartedAt} ms`
     );
-    const text = pdfData.text.slice(0, 4000);
+    const extractedText = typeof pdfData.text === "string" ? pdfData.text : "";
+    if (extractedText.length > LIMITS.extractedTextChars) {
+      return res.status(413).json({
+        error: "This PDF contains too much text to process safely.",
+      });
+    }
+    const text = extractedText.slice(0, 4000);
 
     if (!text.trim()) {
       return res.status(400).json({
@@ -152,9 +159,14 @@ router.post(
 
 const filePath = req.file.path;
 
-      const dataBuffer = fs.readFileSync(filePath);
+      const dataBuffer = await fs.promises.readFile(filePath);
       const pdfData = await pdfParse(dataBuffer);
-      const extractedText = pdfData.text;
+      const extractedText = typeof pdfData.text === "string" ? pdfData.text : "";
+      if (extractedText.length > LIMITS.extractedTextChars) {
+        return res.status(413).json({
+          error: "This PDF contains too much text to process safely.",
+        });
+      }
 
       const completion = await groq.chat.completions.create({
         messages: [
@@ -174,14 +186,36 @@ ${extractedText.slice(0, 3000)}
         model: MODEL,
       });
 
-      const rawResponse = completion.choices[0].message.content;
-      const flashcards = JSON.parse(rawResponse);
+      const rawResponse = completion.choices[0]?.message?.content;
+      if (typeof rawResponse !== "string" || !rawResponse.trim()) {
+        throw new Error("Groq returned an empty flashcard response");
+      }
+      const normalizedResponse = rawResponse
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/, "");
+      const flashcards = JSON.parse(normalizedResponse);
+      if (
+        !Array.isArray(flashcards) ||
+        flashcards.length === 0 ||
+        flashcards.length > 100 ||
+        flashcards.some(
+          (card) =>
+            !card ||
+            typeof card.question !== "string" ||
+            typeof card.answer !== "string" ||
+            !card.question.trim() ||
+            !card.answer.trim()
+        )
+      ) {
+        throw new Error("Groq returned invalid flashcard data");
+      }
 
       res.json({
         flashcards,
       });
     } catch (error) {
-      console.log(error);
+      console.error("FLASHCARD GENERATION ERROR:", error.code || error.message);
 
       res.status(500).json({
         error: "Flashcard generation failed",

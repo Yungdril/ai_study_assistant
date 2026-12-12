@@ -26,7 +26,7 @@ function handlePdfUpload(req, res, next) {
       });
     }
 
-    console.error("PDF UPLOAD ERROR:", error.message || error);
+    console.error("PDF UPLOAD ERROR:", error.code || "upload_failed");
 
     return res.status(400).json({
       error: "The PDF upload could not be processed.",

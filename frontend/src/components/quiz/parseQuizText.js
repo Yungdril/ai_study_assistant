@@ -83,7 +83,7 @@ export function parseQuizText(raw) {
     }
 
     const answerKeyEntry = line.match(
-      /^(\d{1,2})[.)]\s*([A-D])\s*[\).:-]\s*(.*)$/i
+      /^(\d{1,2})[.)]\s*([A-D])\s*[).:-]\s*(.*)$/i
     );
 
     if (answerKeyEntry) {
