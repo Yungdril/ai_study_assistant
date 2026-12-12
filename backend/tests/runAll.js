@@ -27,6 +27,9 @@ const tests = [
   "./pdfHierarchicalSummarizer.test.js",
   "./pageAwareChunkText.test.js",
   "./pdfRoutesCompatibility.test.js",
+  "./providerFallback.test.js",
+  "./nemotronClient.test.js",
+  "./providerFallbackRoutes.test.js",
 ];
 
 async function main() {

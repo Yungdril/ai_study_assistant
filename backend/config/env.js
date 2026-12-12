@@ -19,6 +19,10 @@ const env = {
   OPENAI_API_KEY: process.env.OPENAI_API_KEY,
   PDF_MODEL: process.env.PDF_MODEL || "gpt-4.1-mini",
 
+  // Optional Nemotron fallback for chat and quiz only.
+  NVIDIA_API_KEY: process.env.NVIDIA_API_KEY,
+  NEMOTRON_MODEL: process.env.NEMOTRON_MODEL || "nvidia/nemotron-3.5-bolt-e4b",
+
 
   PORT: process.env.PORT || 5000,
   SELF_URL: process.env.SELF_URL || "",
