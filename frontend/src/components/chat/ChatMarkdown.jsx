@@ -1,11 +1,7 @@
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import MarkdownRenderer from "../shared/MarkdownRenderer";
 
-// A chat-specific markdown renderer with polished typography and proper
-// code block styling. Deliberately separate from the shared
-// shared/MarkdownRenderer.jsx (used by PDF/Quiz/Flashcards/Planner) so this
-// visual pass only affects Chat messages — those other tools keep rendering
-// exactly as before, untouched. Same underlying libraries, no new deps.
+// Chat-specific typography and code styling are retained while parsing and
+// KaTeX processing are delegated to the shared Markdown renderer.
 function CodeBlock({ className, children, ...props }) {
   const isFenced = /language-/.test(className || "");
 
@@ -96,8 +92,6 @@ const components = {
 
 export default function ChatMarkdown({ children }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-      {children}
-    </ReactMarkdown>
+    <MarkdownRenderer components={components}>{children}</MarkdownRenderer>
   );
 }

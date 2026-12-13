@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ChatMarkdown from "../chat/ChatMarkdown";
 
 /**
  * Document-aware Q&A for the PDF workspace (PDF Intelligence v2). Enabled
@@ -50,9 +51,9 @@ export default function PdfAskQuestion({
               <p className="text-sm text-slate-200 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2">
                 {msg.question}
               </p>
-              <p className="text-sm text-slate-300 bg-slate-900/40 border border-slate-800 rounded-xl px-3 py-2 whitespace-pre-wrap">
-                {msg.answer}
-              </p>
+              <div className="text-sm text-slate-300 bg-slate-900/40 border border-slate-800 rounded-xl px-3 py-2 min-w-0">
+                <ChatMarkdown>{msg.answer}</ChatMarkdown>
+              </div>
             </div>
           ))}
         </div>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { generateQuiz as generateQuizRequest } from "../../api/quizService";
+import ChatMarkdown from "../chat/ChatMarkdown";
 import { parseQuizText, groupQuizItems, quizToPlainText } from "./parseQuizText";
 
 // Same request/response shape as always (POST /quiz -> { quiz: "<text>" }),
@@ -138,9 +139,9 @@ export default function QuizPanel() {
 
             <div className="space-y-5">
               {parsed.preamble.length > 0 && (
-                <p className="text-sm text-slate-400 break-words whitespace-pre-wrap">
-                  {parsed.preamble.join("\n")}
-                </p>
+                <div className="text-sm text-slate-400 break-words">
+                  <ChatMarkdown>{parsed.preamble.join("\n\n")}</ChatMarkdown>
+                </div>
               )}
 
               {parsed.groups.map((group, index) => (
@@ -152,9 +153,9 @@ export default function QuizPanel() {
                     <span className="flex-shrink-0 w-6 h-6 rounded-full bg-gradient-to-br from-blue-600 to-violet-600 flex items-center justify-center text-[11px] font-semibold text-white">
                       {group.number || index + 1}
                     </span>
-                    <p className="text-sm font-medium text-slate-100 break-words leading-relaxed pt-0.5">
-                      {group.text}
-                    </p>
+                    <div className="min-w-0 flex-1 text-sm font-medium text-slate-100 leading-relaxed pt-0.5">
+                      <ChatMarkdown>{group.text}</ChatMarkdown>
+                    </div>
                   </div>
 
                   {group.options.length > 0 && (
@@ -164,17 +165,18 @@ export default function QuizPanel() {
                           <span className="flex-shrink-0 font-semibold text-blue-400">
                             {opt.letter}.
                           </span>
-                          <span className="text-slate-300 break-words">{opt.text}</span>
+                          <div className="min-w-0 flex-1 text-slate-300">
+                            <ChatMarkdown>{opt.text}</ChatMarkdown>
+                          </div>
                         </div>
                       ))}
                     </div>
                   )}
 
                   {group.answer && (
-                    <div className="mt-3 ml-9">
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-400">
-                        Answer: {group.answer}
-                      </span>
+                    <div className="mt-3 ml-9 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-400">
+                      <span>Answer: </span>
+                      <ChatMarkdown>{group.answer}</ChatMarkdown>
                     </div>
                   )}
                 </div>
@@ -187,12 +189,12 @@ export default function QuizPanel() {
                   </h4>
                   <div className="flex flex-wrap gap-2">
                     {parsed.trailingAnswers.map((ans, i) => (
-                      <span
+                      <div
                         key={i}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-400"
+                        className="min-w-0 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-400"
                       >
-                        {ans}
-                      </span>
+                        <ChatMarkdown>{ans}</ChatMarkdown>
+                      </div>
                     ))}
                   </div>
                 </div>

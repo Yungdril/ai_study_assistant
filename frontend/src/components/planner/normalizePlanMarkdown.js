@@ -11,8 +11,8 @@
 //                             react-markdown escapes raw HTML, which is the
 //                             behavior we want to keep).
 // This only rewrites text; it never produces HTML. Fenced code blocks and
-// inline code spans are left untouched. The shared MarkdownRenderer is not
-// involved or modified.
+// inline code spans are left untouched. PlannerPlan then passes the normalized
+// source through the shared safe Markdown/KaTeX renderer.
 
 // Marks a <br> so the renderer can turn it into a real line break element.
 export const BR_MARK = "\u2028";

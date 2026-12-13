@@ -145,6 +145,10 @@ Rules:
 4. Explain things at a student-friendly level.
 5. Use examples from the document context when it helps understanding.
 6. Format responses using markdown where useful (lists, headings, emphasis).
+7. Return ordinary, unescaped Markdown syntax directly. Do not add backslashes to escape Markdown formatting markers such as '**', heading '#' markers, table '|' separators, blockquote '>' markers, or code fences.
+8. Do not HTML-encode Markdown or whitespace. Return characters such as spaces and '&' directly rather than entities like '&#x20;'.
+9. For mathematical notation, use single-dollar delimiters for inline expressions and double-dollar delimiters for display equations. Preserve LaTeX command backslashes inside the math delimiters.
+10. Use fenced code blocks only for actual code, and do not wrap the entire answer in a code block.
 `;
 
 // Milestone 4 — "Explain this document". A separate prompt from

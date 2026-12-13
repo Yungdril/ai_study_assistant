@@ -51,10 +51,9 @@ const QUESTION_HEADER = /^Question\s+(\d{1,2})\s*[:.)-]?\s*$/i;
 const ANSWER_KEY_HEADER = /^Answer\s*Key\s*:?\s*$/i;
 
 function stripFormatting(value) {
-  return value
-    .replace(/\*\*/g, "")
-    .replace(/^#+\s*/, "")
-    .trim();
+  // Keep Markdown intact for the response renderer. Only remove surrounding
+  // whitespace here so bold, headings, links and math survive parsing.
+  return value.trim();
 }
 
 export function parseQuizText(raw) {

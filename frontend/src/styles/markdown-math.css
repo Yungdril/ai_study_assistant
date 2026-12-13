@@ -1,0 +1,11 @@
+/* Keep KaTeX equations within narrow chat, planner, and panel layouts. */
+.markdown-math .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+.markdown-math .katex-display > .katex {
+  white-space: nowrap;
+}
