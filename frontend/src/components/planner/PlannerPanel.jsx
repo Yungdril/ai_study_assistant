@@ -34,9 +34,13 @@ export default function PlannerPanel() {
           onChange={(e) => setSubject(e.target.value)}
           className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 outline-none focus:border-blue-500 text-sm"
         />
+        <label htmlFor="planner-exam-date" className="sr-only">
+          Select your exam date
+        </label>
         <input
-          type="text"
-          placeholder="Exam Date (e.g. June 30, 2025)"
+          id="planner-exam-date"
+          type="date"
+          aria-label="Select your exam date"
           value={examDate}
           onChange={(e) => setExamDate(e.target.value)}
           className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 outline-none focus:border-blue-500 text-sm"
