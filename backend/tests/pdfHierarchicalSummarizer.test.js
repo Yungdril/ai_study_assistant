@@ -11,6 +11,10 @@ const {
   analyzeChunkRepresentation,
   summarizePdfDocument,
 } = require("../services/pdfHierarchicalSummarizer");
+const {
+  PDF_CHUNK_SUMMARY_SYSTEM_PROMPT,
+  PDF_COMBINED_SUMMARY_SYSTEM_PROMPT,
+} = require("../services/prompts");
 
 function pageText(pageNumber) {
   return `Page ${pageNumber}: ` + `lecture concept ${pageNumber}, definition and example. `.repeat(30);
@@ -174,6 +178,62 @@ async function run() {
     { str: "paragraph two", width: 60, transform: [10, 0, 0, 10, 10, 680] },
   ]);
   assert.equal(paragraphText.text, "paragraph one\nparagraph two");
+
+  const mathNotation = [
+    "O(n)", "O(n²)", "Ω(n)", "Θ(n)", "Θ(n²)", "n(n-1)/2", "T₁(n)", "T₂(n)",
+    "α", "β", "θ", "Θ", "Ω", "λ", "μ", "Σ", "≤", "≥", "≠", "×", "÷", "±", "∑", "∞",
+    String.raw`\Theta(n^2)`, String.raw`\Omega(n)`, String.raw`\frac{n(n-1)}{2}`,
+  ].join(" | ");
+  const unicodeMath = await renderItems([
+    { str: mathNotation, width: mathNotation.length * 5, transform: [10, 0, 0, 10, 10, 700] },
+  ]);
+  assert.equal(unicodeMath.text, mathNotation, "Unicode symbols, punctuation, and LaTeX source survive page reconstruction byte-for-byte");
+
+  const baselineShiftedMath = await renderItems([
+    { str: "T", width: 7, transform: [10, 0, 0, 10, 10, 700] },
+    { str: "1", width: 3, transform: [7, 0, 0, 7, 17, 696] },
+    { str: "(n) + Θ(n²)", width: 60, transform: [10, 0, 0, 10, 20, 700] },
+    { str: "Normal paragraph follows.", width: 120, transform: [10, 0, 0, 10, 10, 680] },
+  ]);
+  assert.equal(baselineShiftedMath.text, "T1(n) + Θ(n²)\nNormal paragraph follows.", "small script baseline shifts stay on the formula line while paragraph changes remain line breaks");
+
+  const replacementText = "Extracted math: Θ(n) �";
+  const replacementExtraction = await extractPdfPages(Buffer.from("fixture"), {
+    pdfParseImpl: (_buffer, options) => parserForPages([[
+      { str: replacementText, transform: [10, 0, 0, 10, 10, 700] },
+    ]], options),
+  });
+  assert.equal(replacementExtraction.pages[0].text, replacementText, "unrecoverable source glyphs are not replaced or discarded");
+  assert.equal(replacementExtraction.unicodeReplacementCount, 1, "explicit Unicode replacement glyphs are counted for safe diagnostics");
+
+  assert.match(PDF_CHUNK_SUMMARY_SYSTEM_PROMPT, /preserve relevant mathematical expressions exactly as they appear in the source/i);
+  assert.match(PDF_CHUNK_SUMMARY_SYSTEM_PROMPT, /Greek letters, operators, fractions, equations, inequalities, superscripts, subscripts, and LaTeX/i);
+  assert.match(PDF_CHUNK_SUMMARY_SYSTEM_PROMPT, /Never invent, alter, simplify, normalize, or silently omit/i);
+  assert.match(PDF_CHUNK_SUMMARY_SYSTEM_PROMPT, /unclear.*quote the available notation rather than guessing/i);
+  assert.match(PDF_COMBINED_SUMMARY_SYSTEM_PROMPT, /preserve relevant mathematical expressions exactly as represented in the supplied section summaries/i);
+  assert.match(PDF_COMBINED_SUMMARY_SYSTEM_PROMPT, /Never invent, alter, simplify, normalize, or silently omit/i);
+  assert.match(PDF_COMBINED_SUMMARY_SYSTEM_PROMPT, /do not remove distinct formulas or calculation steps/i);
+
+  const mathChunkPrompt = [];
+  const mathCombinePrompt = [];
+  const notationFlow = await summarizePdfDocument({
+    chunks: [{ sequence: 0, pageStart: 1, pageEnd: 1, text: mathNotation }],
+    retries: 0,
+    summarizeChunk: async ({ prompt }) => {
+      mathChunkPrompt.push(prompt);
+      return `Key lecture notation: ${mathNotation}`;
+    },
+    combineSummaries: async ({ prompt }) => {
+      mathCombinePrompt.push(prompt);
+      return `Final lecture summary: ${prompt}`;
+    },
+  });
+  assert.equal(notationFlow.complete, true);
+  assert.ok(mathChunkPrompt[0].includes(mathNotation), "the complete extracted notation reaches the chunk provider payload");
+  assert.ok(mathCombinePrompt[0].includes(mathNotation), "preserved chunk notation reaches the final combination provider payload");
+  assert.ok(mathCombinePrompt[0].includes("T₁(n)"), "combined stage receives subscripts as provided by the successful chunk summary");
+  assert.ok(mathCombinePrompt[0].includes(String.raw`\frac{n(n-1)}{2}`), "combined stage receives LaTeX expressions intact");
+  assert.ok(notationFlow.summary.includes("Ω(n)"), "the final mocked summary retains the expressions it was given");
 
   const regularSummaries = [
     { chunk: { sequence: 0, pageStart: 1, pageEnd: 1 }, summary: "First section." },

@@ -75,6 +75,11 @@ router.post("/upload-pdf", handlePdfUpload, async (req, res) => {
       "PDF text extraction deadline exceeded"
     );
     const extractedTextLength = getExtractedTextLength(extraction.pages);
+    if (extraction.unicodeReplacementCount > 0) {
+      console.warn(
+        `[PDF] Extracted text contains ${extraction.unicodeReplacementCount} Unicode replacement character(s); one or more source glyphs may not have recoverable text mappings`
+      );
+    }
 
     if (extractedTextLength > LIMITS.extractedTextChars) {
       return res.status(413).json({

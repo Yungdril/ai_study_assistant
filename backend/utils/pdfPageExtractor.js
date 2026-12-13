@@ -12,28 +12,45 @@ function renderPageText(pageData) {
     let previousItem;
     let lastX;
     let lastWidth = 0;
+    let lineY;
+    let lineFontSize = 1;
     let suspiciousColumns = false;
     let text = "";
     for (const item of items) {
       const x = item.transform?.[4];
       const y = item.transform?.[5];
-      const previousY = previousItem?.transform?.[5];
       const hasCurrentPosition = Number.isFinite(x) && Number.isFinite(y);
-      const hasPreviousPosition = Number.isFinite(lastX) && Number.isFinite(previousY);
+      const hasPreviousPosition = Number.isFinite(lastX)
+        && Number.isFinite(previousItem?.transform?.[5]);
+      const transform = item.transform;
+      const fontSize = Math.max(Math.abs(transform?.[0] || 0), Math.abs(transform?.[3] || 0), 1);
+      // A small baseline offset commonly represents a superscript or subscript,
+      // not a new paragraph. Compare against the first baseline on this line so
+      // successive small offsets cannot accumulate into an invented line break.
+      const baselineTolerance = Math.max(1, Math.max(lineFontSize, fontSize) * 0.55);
+      const verticalLineChange = hasCurrentPosition && hasPreviousPosition
+        && Number.isFinite(lineY) && Math.abs(y - lineY) > baselineTolerance;
       const newLine = previousItem && (
-        (hasCurrentPosition && hasPreviousPosition && y !== previousY)
+        verticalLineChange
         || previousItem.hasEOL === true
       );
       const currentText = item.str;
       if (newLine && !text.endsWith("\n") && !currentText.startsWith("\n")) text += "\n";
 
+      if (newLine) {
+        lineY = hasCurrentPosition ? y : undefined;
+        lineFontSize = fontSize;
+      } else if (hasCurrentPosition) {
+        if (!Number.isFinite(lineY)) lineY = y;
+        lineFontSize = Math.max(lineFontSize, fontSize);
+      }
+
       // Non-monotonic x positions, or an unusually large same-line gap,
       // suggest columns/tables or uncertain visual ordering. Do not reorder.
-      const transform = item.transform;
-      const fontSize = Math.max(Math.abs(transform?.[0] || 0), Math.abs(transform?.[3] || 0), 1);
       const suspiciousGapThreshold = Math.max(40, fontSize * 3);
       const horizontalGap = Number.isFinite(x) && Number.isFinite(lastX) ? x - (lastX + lastWidth) : 0;
-      const sameLine = !newLine && hasCurrentPosition && hasPreviousPosition && y === previousY;
+      const sameLine = !newLine && hasCurrentPosition && hasPreviousPosition
+        && Number.isFinite(lineY) && Math.abs(y - lineY) <= baselineTolerance;
       if (sameLine && (x < lastX - 40 || horizontalGap > suspiciousGapThreshold)) {
         suspiciousColumns = true;
       }
@@ -63,6 +80,13 @@ function renderPageText(pageData) {
     }
     return { text, suspiciousColumns };
   });
+}
+
+function countUnicodeReplacementCharacters(pages) {
+  return (pages || []).reduce((count, page) => {
+    const matches = page.text?.match(/\uFFFD/gu);
+    return count + (matches ? matches.length : 0);
+  }, 0);
 }
 
 /**
@@ -110,6 +134,7 @@ async function extractPdfPages(dataBuffer, { pdfParseImpl = pdfParse } = {}) {
       pageAware: true,
       fallbackReason: null,
       extractionStatus: "complete",
+      unicodeReplacementCount: countUnicodeReplacementCharacters(pages),
     };
   } catch (pageAwareError) {
     const parsed = await pdfParseImpl(dataBuffer);
@@ -121,6 +146,7 @@ async function extractPdfPages(dataBuffer, { pdfParseImpl = pdfParse } = {}) {
       pageAware: false,
       fallbackReason: pageAwareError.message,
       extractionStatus: text ? "fallback" : "failed",
+      unicodeReplacementCount: text.match(/\uFFFD/gu)?.length || 0,
     };
   }
 }

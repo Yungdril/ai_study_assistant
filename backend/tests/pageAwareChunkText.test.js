@@ -101,4 +101,20 @@ assert.ok(unicodeWhitespaceChunks.every((chunk) => chunk.text.length <= 200));
 assert.equal(reconstructChunks(unicodeWhitespaceChunks), unicodeWhitespaceSource, "Unicode with whitespace reconstructs exactly after overlap removal");
 assertChunksDoNotBisectSurrogatePairs(unicodeWhitespaceChunks, "Unicode with whitespace");
 
+const mathSource = [
+  "O(n)", "O(n²)", "Ω(n)", "Θ(n)", "Θ(n²)", "n(n-1)/2", "T₁(n)", "T₂(n)",
+  "α", "β", "θ", "Θ", "Ω", "λ", "μ", "Σ", "≤", "≥", "≠", "×", "÷", "±", "∑", "∞",
+  String.raw`\Theta(n^2)`, String.raw`\Omega(n)`, String.raw`\frac{n(n-1)}{2}`,
+].join("  +  ");
+const mathChunks = chunkPdfPages([{ pageNumber: 9, text: mathSource }], { chunkSize: 200, overlap: 37 });
+assert.equal(reconstructChunks(mathChunks), mathSource, "chunking preserves all mathematical notation and operator whitespace exactly");
+assert.ok(mathChunks.every((chunk, index) => chunk.sequence === index), "mathematical source chunk order remains unchanged");
+
+const boundaryExpression = String.raw`\frac{n(n - 1)}{2} + Θ(n²) = Ω(n)`;
+const boundaryMathSource = `${"lecture text ".repeat(14)}${boundaryExpression}${" concluding text".repeat(8)}`;
+const boundaryMathChunks = chunkPdfPages([{ pageNumber: 10, text: boundaryMathSource }], { chunkSize: 200, overlap: 80 });
+assert.ok(boundaryMathChunks.every((chunk) => chunk.text.length <= 200), "equation-aware regression retains the strict chunk maximum");
+assert.equal(reconstructChunks(boundaryMathChunks), boundaryMathSource, "overlap-aware chunk reconstruction preserves the full equation and surrounding text");
+assert.ok(boundaryMathChunks.some((chunk) => chunk.text.includes(boundaryExpression)), "the complete mathematical expression remains available in at least one provider chunk");
+
 console.log("pageAwareChunkText.test.js: all assertions passed");

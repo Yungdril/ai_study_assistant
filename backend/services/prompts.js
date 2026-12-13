@@ -78,6 +78,13 @@ Use only the supplied section. Preserve important definitions, examples, formula
 code, caveats, and explanatory reasoning. State the supplied page reference when it
 is available. Do not invent missing context or claim this section covers the full PDF.
 Use concise headings and bullet points where they improve study usefulness.
+
+MATHEMATICAL NOTATION MUST BE PRESERVED:
+- Preserve relevant mathematical expressions exactly as they appear in the source, including Greek letters, operators, fractions, equations, inequalities, superscripts, subscripts, and LaTeX commands and delimiters.
+- Retain important variables, constants, and mathematical relationships. Do not replace an important formula with a vague verbal description.
+- Never invent, alter, simplify, normalize, or silently omit a relevant formula. Preserve examples and worked calculations accurately.
+- Use readable notation in the summary while keeping the source expression exact. If an expression is unclear or fragmented in the source, state that it is unclear and quote the available notation rather than guessing.
+- Keep each relevant expression with its explanation. Avoid unnecessary repeated copies of the same formula.
 `;
 
 const PDF_COMBINED_SUMMARY_SYSTEM_PROMPT = `
@@ -88,6 +95,13 @@ summaries. Organize it with readable headings, retain important definitions,
 examples, formulas, code, terminology, and learning outcomes, and remove only
 unnecessary repetition. Preserve page references when provided. Do not invent facts
 or imply coverage of a section that was not supplied.
+
+MATHEMATICAL NOTATION MUST BE PRESERVED THROUGH COMBINATION:
+- Preserve relevant mathematical expressions exactly as represented in the supplied section summaries, including Greek letters, operators, fractions, equations, inequalities, superscripts, subscripts, and LaTeX commands and delimiters.
+- Retain important variables, constants, and mathematical relationships. Do not replace an important formula with a vague verbal description.
+- Never invent, alter, simplify, normalize, or silently omit a relevant formula while combining sections. Preserve examples and worked calculations accurately.
+- Use readable notation in the final summary while keeping each source expression exact. If an expression is unclear or fragmented in the supplied summaries, state that it is unclear and retain the available notation rather than guessing.
+- Keep each relevant expression with its explanation. Avoid unnecessary repeated copies of the same formula, but do not remove distinct formulas or calculation steps.
 `;
 
 const FLASHCARDS_SYSTEM_PROMPT = `
