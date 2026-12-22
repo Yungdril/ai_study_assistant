@@ -13,6 +13,7 @@ const { summarizePdfDocument } = require("../services/pdfHierarchicalSummarizer"
 const { extractPdfPages, getExtractedTextLength } = require("../utils/pdfPageExtractor");
 const { chunkPdfPages } = require("../utils/pageAwareChunkText");
 const cleanupUpload = require("../utils/cleanupUpload");
+const { getPdfByteDiagnostics } = require("../utils/pdfUploadDiagnostics");
 const handlePdfUpload = require("../middleware/handlePdfUpload");
 const { LIMITS } = require("../utils/validation");
 const router = express.Router();
@@ -166,6 +167,9 @@ router.post(
       }
 
       const dataBuffer = await fs.promises.readFile(req.file.path);
+      if (process.env.PDF_UPLOAD_DIAGNOSTICS === "true") {
+        console.info("PDF_UPLOAD_DIAGNOSTICS", getPdfByteDiagnostics(dataBuffer));
+      }
       const pdfData = await pdfParse(dataBuffer);
       const extractedText = typeof pdfData.text === "string" ? pdfData.text : "";
       if (extractedText.length > LIMITS.extractedTextChars) {
