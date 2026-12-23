@@ -310,6 +310,29 @@ async function run() {
     assert.equal(calls.nemotronClient, 0);
   });
 
+  const originalNvidiaApiKey = process.env.NVIDIA_API_KEY;
+  const normalizedDiagnosticKey = "dummy-quiz-diagnostic-key-for-tests";
+  const rawDiagnosticKey = ` \t${normalizedDiagnosticKey}\r\n`;
+  process.env.NVIDIA_API_KEY = rawDiagnosticKey;
+  try {
+    const diagnosticFailure = Object.assign(
+      new Error(`raw=${rawDiagnosticKey} normalized=${normalizedDiagnosticKey}`),
+      { status: 503, code: "E_TEST_PROVIDER_FAILURE" }
+    );
+    await withRequest("quiz", { nemotronResult: diagnosticFailure }, "/quiz", { topic: quizTopic }, ({ response, responseBody, logs }) => {
+      assert.equal(response.status, 500);
+      assert.deepEqual(responseBody, { error: "Quiz generation failed" });
+      const serializedLogs = JSON.stringify(logs);
+      assert.equal(serializedLogs.includes(rawDiagnosticKey), false);
+      assert.doesNotMatch(serializedLogs, new RegExp(normalizedDiagnosticKey));
+      assert.match(serializedLogs, /E_TEST_PROVIDER_FAILURE/);
+      assert.match(serializedLogs, /\[REDACTED\]/);
+    });
+  } finally {
+    if (originalNvidiaApiKey === undefined) delete process.env.NVIDIA_API_KEY;
+    else process.env.NVIDIA_API_KEY = originalNvidiaApiKey;
+  }
+
   await withRequest("quiz", {
     nemotronConfigError: Object.assign(new Error("missing"), { code: "NVIDIA_API_KEY_MISSING", providerCategory: "configuration" }),
   }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {

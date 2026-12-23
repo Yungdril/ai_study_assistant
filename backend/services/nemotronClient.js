@@ -7,16 +7,27 @@ const NEMOTRON_TIMEOUT_MS = 15_000;
 let client;
 
 function getNemotronClient() {
-  if (!env.NVIDIA_API_KEY) {
+  const apiKey = typeof env.NVIDIA_API_KEY === "string"
+    ? env.NVIDIA_API_KEY.trim()
+    : "";
+
+  if (!apiKey) {
     const error = new Error("NVIDIA API key is not configured");
     error.code = "NVIDIA_API_KEY_MISSING";
     error.providerCategory = "configuration";
     throw error;
   }
 
+  if (/[\x00-\x1F\x7F]/u.test(apiKey)) {
+    const error = new Error("NVIDIA API key contains invalid control characters");
+    error.code = "NVIDIA_API_KEY_INVALID";
+    error.providerCategory = "configuration";
+    throw error;
+  }
+
   if (!client) {
     client = new OpenAI({
-      apiKey: env.NVIDIA_API_KEY,
+      apiKey,
       baseURL: NEMOTRON_BASE_URL,
       timeout: NEMOTRON_TIMEOUT_MS,
       maxRetries: 0,

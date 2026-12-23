@@ -19,28 +19,58 @@ Module._load = function (request, parent, isMain) {
   }
   return oldLoad.call(this, request, parent, isMain);
 };
-delete require.cache[servicePath];
 
-try {
-  const { getNemotronClient, getNemotronModel, NEMOTRON_BASE_URL, NEMOTRON_TIMEOUT_MS } = require(servicePath);
+function loadClientForKey(key) {
+  env.NVIDIA_API_KEY = key;
+  constructed.length = 0;
+  delete require.cache[servicePath];
+  return require(servicePath);
+}
 
-  env.NVIDIA_API_KEY = undefined;
+function assertInvalidKey(key, expectedCode) {
+  const { getNemotronClient } = loadClientForKey(key);
   assert.throws(
     () => getNemotronClient(),
-    (error) => error.code === "NVIDIA_API_KEY_MISSING" && error.providerCategory === "configuration"
+    (error) => error.code === expectedCode && error.providerCategory === "configuration"
   );
-  assert.equal(constructed.length, 0, "missing NVIDIA credentials must not construct a client");
+  assert.equal(constructed.length, 0, "invalid NVIDIA credentials must not construct a client");
+}
 
-  env.NVIDIA_API_KEY = "test-key-not-used-for-network";
+try {
+  const plainKey = "dummy-nvidia-key-for-unit-tests";
+  const {
+    getNemotronClient,
+    getNemotronModel,
+    NEMOTRON_BASE_URL,
+    NEMOTRON_TIMEOUT_MS,
+  } = loadClientForKey(plainKey);
   const client = getNemotronClient();
   assert.equal(getNemotronClient(), client, "client should be lazily cached");
   assert.equal(constructed.length, 1);
   assert.deepEqual(constructed[0], {
-    apiKey: "test-key-not-used-for-network",
+    apiKey: plainKey,
     baseURL: NEMOTRON_BASE_URL,
     timeout: NEMOTRON_TIMEOUT_MS,
     maxRetries: 0,
   });
+
+  const normalizedKey = "dummy-surrounded-key-for-unit-tests";
+  const surrounded = loadClientForKey(` \t${normalizedKey}\r\n`);
+  surrounded.getNemotronClient();
+  assert.equal(constructed.length, 1);
+  assert.equal(constructed[0].apiKey, normalizedKey, "only the trimmed key is passed to OpenAI");
+
+  for (const emptyKey of [undefined, "", " \t\r\n"]) {
+    assertInvalidKey(emptyKey, "NVIDIA_API_KEY_MISSING");
+  }
+  for (const invalidKey of [
+    "dummy\rkey",
+    "dummy\nkey",
+    `dummy${String.fromCharCode(0)}key`,
+  ]) {
+    assertInvalidKey(invalidKey, "NVIDIA_API_KEY_INVALID");
+  }
+
   assert.equal(getNemotronModel(), env.NEMOTRON_MODEL);
   assert.equal(NEMOTRON_BASE_URL, "https://integrate.api.nvidia.com/v1");
   assert.equal(NEMOTRON_TIMEOUT_MS, 15000);

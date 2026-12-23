@@ -11,7 +11,12 @@ const {
 const router = express.Router();
 
 router.post("/quiz", async (req, res) => {
-  const diagnosticSensitiveValues = [QUIZ_SYSTEM_PROMPT, process.env.NVIDIA_API_KEY];
+  const rawNvidiaApiKey = process.env.NVIDIA_API_KEY;
+  const diagnosticSensitiveValues = [
+    QUIZ_SYSTEM_PROMPT,
+    rawNvidiaApiKey,
+    typeof rawNvidiaApiKey === "string" ? rawNvidiaApiKey.trim() : undefined,
+  ];
   try {
     const { topic } = req.body;
 
