@@ -11,6 +11,7 @@ const {
 const router = express.Router();
 
 router.post("/quiz", async (req, res) => {
+  const diagnosticSensitiveValues = [QUIZ_SYSTEM_PROMPT, process.env.NVIDIA_API_KEY];
   try {
     const { topic } = req.body;
 
@@ -21,6 +22,7 @@ router.post("/quiz", async (req, res) => {
       if (sendValidationError(res, error)) return;
       throw error;
     }
+    diagnosticSensitiveValues.push(validatedTopic);
 
     const completion = await getNemotronClient().chat.completions.create({
       model: getNemotronModel(),
@@ -35,11 +37,11 @@ router.post("/quiz", async (req, res) => {
       quiz,
     });
   } catch (error) {
-    // Log provider status/category only. Never expose provider details or user content.
     const failure = classifyProviderError(error);
     console.error("QUIZ ERROR:", {
       status: failure.status,
       category: failure.category,
+      ...sanitizedErrorDiagnostics(error, diagnosticSensitiveValues),
     });
 
     if (req.aborted || res.destroyed) return;
@@ -48,6 +50,48 @@ router.post("/quiz", async (req, res) => {
     });
   }
 });
+
+function sanitizeDiagnosticText(value, sensitiveValues) {
+  if (typeof value !== "string") return null;
+
+  let sanitized = value;
+  for (const sensitiveValue of sensitiveValues) {
+    if (typeof sensitiveValue === "string" && sensitiveValue.length > 0) {
+      sanitized = sanitized.split(sensitiveValue).join("[REDACTED]");
+    }
+  }
+
+  return sanitized
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
+    .replace(/\b(?:nvapi|sk|AIza)[-_][A-Za-z0-9_-]{8,}\b/gi, "[REDACTED_KEY]")
+    .replace(/(["']?\b(?:authorization|x-api-key|api[_-]?key|access[_-]?token|secret|password)["']?\s*[:=]\s*["']?)[^"'\s,;}]+["']?/gi, "$1[REDACTED]")
+    .replace(/(["']?\b(?:messages?|prompt|content|choices|output(?:_text)?|completion|response(?:_body)?|body|data|answer)["']?\s*[:=]\s*)(?:"(?:\\.|[^"])*"|\[[\s\S]*?\]|[^\s,;]+)/gi, "$1[REDACTED_CONTENT]")
+    .replace(/\{[\s\S]*\}/g, "[structured details redacted]")
+    .slice(0, 6000);
+}
+
+function sanitizedErrorDiagnostics(error, sensitiveValues) {
+  const causes = [];
+  const seen = new Set();
+  let current = error;
+
+  while (current && typeof current === "object" && !seen.has(current) && causes.length < 8) {
+    seen.add(current);
+    causes.push({
+      name: sanitizeDiagnosticText(current.name, sensitiveValues),
+      code: sanitizeDiagnosticText(current.code, sensitiveValues),
+    });
+    current = current.cause;
+  }
+
+  return {
+    name: sanitizeDiagnosticText(error?.name, sensitiveValues),
+    message: sanitizeDiagnosticText(error?.message, sensitiveValues),
+    code: sanitizeDiagnosticText(error?.code, sensitiveValues),
+    causeChain: causes,
+    stack: sanitizeDiagnosticText(error?.stack, sensitiveValues),
+  };
+}
 
 function extractChatCompletionText(completion) {
   const choice = completion?.choices?.[0];
