@@ -2,13 +2,14 @@
 const express = require("express");
 const { QUIZ_SYSTEM_PROMPT } = require("../services/prompts");
 const { requireString, LIMITS, sendValidationError } = require("../utils/validation");
-const { getNemotronClient, getNemotronModel } = require("../services/nemotronClient");
+const { getNemotronClient } = require("../services/nemotronClient");
 const {
   classifyProviderError,
   createProviderOutputError,
 } = require("../services/providerFallback");
 
 const router = express.Router();
+const QUIZ_NEMOTRON_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
 
 router.post("/quiz", async (req, res) => {
   const rawNvidiaApiKey = process.env.NVIDIA_API_KEY;
@@ -30,7 +31,7 @@ router.post("/quiz", async (req, res) => {
     diagnosticSensitiveValues.push(validatedTopic);
 
     const completion = await getNemotronClient().chat.completions.create({
-      model: getNemotronModel(),
+      model: QUIZ_NEMOTRON_MODEL,
       messages: [
         { role: "system", content: QUIZ_SYSTEM_PROMPT },
         { role: "user", content: `Topic: ${validatedTopic}` },

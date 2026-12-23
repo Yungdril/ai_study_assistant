@@ -235,7 +235,7 @@ async function run() {
     assert.equal(calls.nemotron.length, 1);
     assert.equal(calls.nemotronClient, 1);
     assert.deepEqual(calls.nemotron[0].payload, {
-      model: "mock-nemotron-model",
+      model: "nvidia/nemotron-3.5-lightning-30b-a3b",
       messages: [
         { role: "system", content: QUIZ_SYSTEM_PROMPT },
         { role: "user", content: `Topic: ${quizTopic}` },
