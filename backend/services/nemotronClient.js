@@ -2,7 +2,7 @@ const OpenAI = require("openai");
 const env = require("../config/env");
 
 const NEMOTRON_BASE_URL = "https://integrate.api.nvidia.com/v1";
-const NEMOTRON_TIMEOUT_MS = 15_000;
+const NEMOTRON_TIMEOUT_MS = 60_000;
 
 let client;
 

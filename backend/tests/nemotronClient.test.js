@@ -73,7 +73,7 @@ try {
 
   assert.equal(getNemotronModel(), env.NEMOTRON_MODEL);
   assert.equal(NEMOTRON_BASE_URL, "https://integrate.api.nvidia.com/v1");
-  assert.equal(NEMOTRON_TIMEOUT_MS, 15000);
+  assert.equal(NEMOTRON_TIMEOUT_MS, 60000);
 
   console.log("nemotronClient.test.js: all assertions passed");
 } finally {
