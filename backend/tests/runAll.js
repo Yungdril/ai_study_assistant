@@ -24,6 +24,7 @@ const tests = [
   "./validation.test.js",
   "./validatePdf.test.js",
   "./requireValidPdf.test.js",
+  "./flashcardsTopicRoute.test.js",
   "./pdfUploadDiagnostics.test.js",
   "./parseFlashcardsResponse.test.js",
   "./pdfPageExtractorDiagnostics.test.js",

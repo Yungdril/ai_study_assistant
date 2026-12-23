@@ -159,7 +159,7 @@ router.post("/upload-pdf", handlePdfUpload, async (req, res) => {
 });
 
 router.post(
-  "/generate-flashcards",
+  ["/flashcards/from-pdf", "/generate-flashcards"],
   requestCorrelation,
   handlePdfUpload,
   async (req, res) => {

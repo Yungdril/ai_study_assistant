@@ -105,7 +105,25 @@ MATHEMATICAL NOTATION MUST BE PRESERVED THROUGH COMBINATION:
 `;
 
 const FLASHCARDS_SYSTEM_PROMPT = `
-Generate study flashcards.
+Generate study flashcards from the supplied PDF text.
+
+Return ONLY a valid JSON array containing 1 to 100 objects. Every object must
+have exactly two non-empty string fields, "question" and "answer". Do not include
+Markdown fences, commentary, or any text outside the JSON array.
+
+[
+  {
+    "question": "...",
+    "answer": "..."
+  }
+]
+`;
+
+const TOPIC_FLASHCARDS_SYSTEM_PROMPT = `
+Generate study flashcards directly about the topic supplied by the student.
+Cover foundational concepts, definitions, relationships, and useful examples.
+Do not claim that content comes from a document. Use only the given topic as
+scope and avoid unsupported specific claims.
 
 Return ONLY a valid JSON array containing 1 to 100 objects. Every object must
 have exactly two non-empty string fields, "question" and "answer". Do not include
@@ -212,6 +230,7 @@ module.exports = {
   PDF_CHUNK_SUMMARY_SYSTEM_PROMPT,
   PDF_COMBINED_SUMMARY_SYSTEM_PROMPT,
   FLASHCARDS_SYSTEM_PROMPT,
+  TOPIC_FLASHCARDS_SYSTEM_PROMPT,
   STUDY_PLAN_SYSTEM_PROMPT,
   DOCUMENT_QA_SYSTEM_PROMPT,
   DOCUMENT_EXPLAIN_SYSTEM_PROMPT,

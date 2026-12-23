@@ -7,6 +7,7 @@ const { rateLimit } = require("express-rate-limit");
 const env = require("./config/env");
 const chatRoutes = require("./routes/chat.routes");
 const quizRoutes = require("./routes/quiz.routes");
+const flashcardsRoutes = require("./routes/flashcards.routes");
 const pdfRoutes = require("./routes/pdf.routes");
 const plannerRoutes = require("./routes/planner.routes");
 const documentsRoutes = require("./routes/documents.routes");
@@ -78,6 +79,14 @@ const expensiveLimiter = rateLimit({
   message: { error: "Too many expensive requests. Please try again later." },
 });
 
+const topicGenerationLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many flashcard generations. Please try again later." },
+});
+
 const uploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 10,
@@ -88,7 +97,8 @@ const uploadLimiter = rateLimit({
 
 app.use(apiLimiter);
 app.use(["/chat", "/quiz", "/study-plan"], expensiveLimiter);
-app.use(["/upload-pdf", "/generate-flashcards", "/documents"], uploadLimiter);
+app.use(["/upload-pdf", "/flashcards/from-pdf", "/generate-flashcards", "/documents"], uploadLimiter);
+app.use("/flashcards/generate", topicGenerationLimiter);
 
 app.get("/", (req, res) => {
   res.json({
@@ -103,6 +113,7 @@ app.get("/health", (req, res) => {
 // Every feature endpoint requires a valid Firebase ID token.
 app.use(requireAuth);
 
+app.use(flashcardsRoutes);
 app.use(chatRoutes);
 app.use(quizRoutes);
 app.use(pdfRoutes);

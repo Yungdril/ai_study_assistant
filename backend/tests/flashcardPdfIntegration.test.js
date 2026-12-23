@@ -56,7 +56,7 @@ async function run() {
 
     try {
       const requestId = "0f6bbdcb-b0f1-4edb-8d94-9e08e497267e";
-      const success = await fetch(`http://127.0.0.1:${server.address().port}/generate-flashcards`, {
+      const success = await fetch(`http://127.0.0.1:${server.address().port}/flashcards/from-pdf`, {
         method: "POST",
         headers: { "X-Request-ID": requestId },
       });
@@ -78,7 +78,7 @@ async function run() {
       assert.equal(parseStart[1].requestId, requestId);
       assert.ok(logs.indexOf(diagnostic) < logs.indexOf(parseStart));
 
-      const malformedIdResponse = await fetch(`http://127.0.0.1:${server.address().port}/generate-flashcards`, {
+      const malformedIdResponse = await fetch(`http://127.0.0.1:${server.address().port}/flashcards/from-pdf`, {
         method: "POST",
         headers: { "X-Request-ID": "unsafe request id" },
       });
@@ -90,7 +90,7 @@ async function run() {
 
       currentPath = invalidPath;
       const invalidId = "f73e6ee3-3ca5-4a54-9b67-42cb560fd408";
-      const invalid = await fetch(`http://127.0.0.1:${server.address().port}/generate-flashcards`, {
+      const invalid = await fetch(`http://127.0.0.1:${server.address().port}/flashcards/from-pdf`, {
         method: "POST",
         headers: { "X-Request-ID": invalidId },
       });

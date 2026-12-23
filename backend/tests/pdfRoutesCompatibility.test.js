@@ -110,7 +110,7 @@ async function run() {
       assert.equal(partialBody.combination.status, "failed");
       assert.match(partialBody.summary, /Partial PDF summary/);
 
-      const cardsRes = await fetch(`${baseUrl}/generate-flashcards`, { method: "POST" });
+      const cardsRes = await fetch(`${baseUrl}/flashcards/from-pdf`, { method: "POST" });
       assert.equal(cardsRes.status, 200);
       assert.deepEqual(await cardsRes.json(), { flashcards: [{ question: "Q", answer: "A" }] });
       assert.deepEqual(
@@ -119,6 +119,10 @@ async function run() {
         "the full received PDF bytes are forwarded unchanged to the page-aware parser"
       );
       assert.equal(aiCalls.length, 1, "flashcard generation continues using Groq");
+      const compatibilityRes = await fetch(`${baseUrl}/generate-flashcards`, { method: "POST" });
+      assert.equal(compatibilityRes.status, 200, "legacy route remains PDF-only compatible");
+      assert.deepEqual(await compatibilityRes.json(), { flashcards: [{ question: "Q", answer: "A" }] });
+      assert.equal(aiCalls.length, 2);
       console.log("pdfRoutesCompatibility.test.js: all assertions passed");
     } finally {
       await new Promise((resolve) => {
