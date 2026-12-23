@@ -153,17 +153,17 @@ async function run() {
     error({ status: 503 }),
   ];
   await withRequest("chat", { primaryResult: error({ name: "APIConnectionError" }), nemotronResult: nvidiaReply("Nemotron answer") }, "/chat", validChat, ({ response, responseBody, calls, logs }) => {
-      assert.equal(response.status, 200);
-      assert.deepEqual(responseBody, { reply: "Nemotron answer" });
-      assert.equal(calls.primary.length, 1);
-      assert.equal(calls.nemotron.length, 1);
-      assert.equal(calls.nemotronClient, 1);
-      assert.deepEqual(calls.nemotron[0].payload.messages, calls.primary[0].payload.messages);
-      assert.deepEqual(calls.nemotron[0].options, { maxRetries: 0 });
-      const serializedLogs = JSON.stringify(logs);
-      assert.match(serializedLogs, /fallbackActivated/);
-      assert.doesNotMatch(serializedLogs, /Explain gravity|NVIDIA_API_KEY|test-key/);
-    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(responseBody, { reply: "Nemotron answer" });
+    assert.equal(calls.primary.length, 1);
+    assert.equal(calls.nemotron.length, 1);
+    assert.equal(calls.nemotronClient, 1);
+    assert.deepEqual(calls.nemotron[0].payload.messages, calls.primary[0].payload.messages);
+    assert.deepEqual(calls.nemotron[0].options, { maxRetries: 0 });
+    const serializedLogs = JSON.stringify(logs);
+    assert.match(serializedLogs, /fallbackActivated/);
+    assert.doesNotMatch(serializedLogs, /Explain gravity|NVIDIA_API_KEY|test-key/);
+  });
 
   for (const primaryResult of transientGroqErrors.slice(1)) {
     await withRequest("chat", { primaryResult, nemotronResult: nvidiaReply("Nemotron answer") }, "/chat", validChat, ({ response, responseBody, calls }) => {
@@ -227,33 +227,35 @@ async function run() {
     assert.equal(calls.primary[0].payload.messages.at(-1).content, "Legacy input");
   });
 
-  // Quiz uses the same request/response contract and keeps the existing prompt.
   const quizTopic = "Cell biology";
-  await withRequest("quiz", { primaryResult: { text: validQuiz("Gemini") }, nemotronResult: nvidiaReply("unused") }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
-    assert.equal(response.status, 200);
-    assert.deepEqual(responseBody, { quiz: validQuiz("Gemini") });
-    assert.equal(calls.primary.length, 1);
-    assert.equal(calls.nemotronClient, 0);
-    assert.deepEqual(calls.primary[0], {
-      model: require("../config/env").QUIZ_MODEL,
-      contents: `Topic: ${quizTopic}`,
-      config: { systemInstruction: QUIZ_SYSTEM_PROMPT },
-    });
-  });
-
-  await withRequest("quiz", { primaryResult: error({ status: 503 }), nemotronResult: nvidiaReply(validQuiz("Nemotron")) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
+  await withRequest("quiz", { nemotronResult: nvidiaReply(validQuiz("Nemotron")) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
     assert.equal(response.status, 200);
     assert.deepEqual(responseBody, { quiz: validQuiz("Nemotron") });
+    assert.equal(calls.primary.length, 0);
     assert.equal(calls.nemotron.length, 1);
-    assert.deepEqual(calls.nemotron[0].payload.messages, [
-      { role: "system", content: QUIZ_SYSTEM_PROMPT },
-      { role: "user", content: `Topic: ${quizTopic}` },
-    ]);
+    assert.equal(calls.nemotronClient, 1);
+    assert.deepEqual(calls.nemotron[0].payload, {
+      model: "mock-nemotron-model",
+      messages: [
+        { role: "system", content: QUIZ_SYSTEM_PROMPT },
+        { role: "user", content: `Topic: ${quizTopic}` },
+      ],
+    });
+    assert.deepEqual(calls.nemotron[0].options, { maxRetries: 0 });
   });
 
-  await withRequest("quiz", { primaryResult: { text: "" }, nemotronResult: nvidiaReply(validQuiz("Recovered")) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
-    assert.equal(response.status, 200);
-    assert.deepEqual(responseBody, { quiz: validQuiz("Recovered") });
+  await withRequest("quiz", { nemotronResult: error({ status: 503 }) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
+    assert.equal(response.status, 500);
+    assert.deepEqual(responseBody, { error: "Quiz generation failed" });
+    assert.equal(calls.primary.length, 0);
+    assert.equal(calls.nemotron.length, 1);
+    assert.equal(calls.nemotronClient, 1);
+  });
+
+  await withRequest("quiz", { nemotronResult: nvidiaReply("") }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
+    assert.equal(response.status, 500);
+    assert.deepEqual(responseBody, { error: "Quiz generation failed" });
+    assert.equal(calls.primary.length, 0);
     assert.equal(calls.nemotron.length, 1);
   });
 
@@ -261,10 +263,11 @@ async function run() {
     "Quiz question one?",
     "Which [question] describes an option and an answer?"
   );
-  await withRequest("quiz", { primaryResult: { text: ordinaryBracketQuiz }, nemotronResult: nvidiaReply("unused") }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
+  await withRequest("quiz", { nemotronResult: nvidiaReply(ordinaryBracketQuiz) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
     assert.equal(response.status, 200, "ordinary bracketed educational text remains valid");
     assert.deepEqual(responseBody, { quiz: ordinaryBracketQuiz });
-    assert.equal(calls.nemotronClient, 0);
+    assert.equal(calls.primary.length, 0);
+    assert.equal(calls.nemotron.length, 1);
   });
 
   const validQuizText = validQuiz();
@@ -284,76 +287,37 @@ async function run() {
     ["placeholder answer text", validQuizText.replace("1. A (Option alpha)", "1. A ([Correct answer])")],
     ["placeholder answer with period", validQuizText.replace("1. A (Option alpha)", "1. A ([Correct answer.])")],
   ];
-
   for (const [label, malformedQuiz] of malformedQuizCases) {
-    await withRequest("quiz", { primaryResult: { text: malformedQuiz }, nemotronResult: nvidiaReply(validQuiz("Fallback")) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
-      assert.equal(response.status, 200, `${label} from Gemini should recover`);
-      assert.deepEqual(responseBody, { quiz: validQuiz("Fallback") });
-      assert.equal(calls.primary.length, 1);
-      assert.equal(calls.nemotron.length, 1, `${label} from Gemini invokes Nemotron exactly once`);
-    });
-
-    await withRequest("quiz", { primaryResult: error({ status: 503 }), nemotronResult: nvidiaReply(malformedQuiz) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
-      assert.equal(response.status, 500, `${label} from Nemotron must not succeed`);
+    await withRequest("quiz", { nemotronResult: nvidiaReply(malformedQuiz) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
+      assert.equal(response.status, 500, `${label} from Nemotron must fail`);
       assert.deepEqual(responseBody, { error: "Quiz generation failed" });
+      assert.equal(calls.primary.length, 0);
       assert.equal(calls.nemotron.length, 1);
     });
   }
 
-  await withRequest("quiz", { primaryResult: { text: "partial blocked quiz", promptFeedback: { blockReason: "SAFETY" } }, nemotronResult: nvidiaReply(validQuiz("must not be used")) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
+  await withRequest("quiz", { nemotronResult: nvidiaReply("partial blocked quiz", { message: { refusal: "blocked" } }) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
     assert.equal(response.status, 500);
     assert.deepEqual(responseBody, { error: "Quiz generation failed" });
-    assert.equal(calls.nemotronClient, 0);
-  });
-
-  await withRequest("quiz", { primaryResult: error({ status: 503 }), nemotronResult: nvidiaReply("partial blocked quiz", { message: { refusal: "blocked" } }) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
-    assert.equal(response.status, 500);
-    assert.deepEqual(responseBody, { error: "Quiz generation failed" });
+    assert.equal(calls.primary.length, 0);
     assert.equal(calls.nemotron.length, 1);
   });
 
-  await withRequest("quiz", { primaryResult: { text: "", promptFeedback: { blockReason: "SAFETY" } }, nemotronResult: nvidiaReply("must not be used") }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
-    assert.equal(response.status, 500);
-    assert.deepEqual(responseBody, { error: "Quiz generation failed" });
-    assert.equal(calls.nemotronClient, 0);
-  });
-
-  await withRequest("quiz", { primaryResult: { text: "unused" }, nemotronResult: nvidiaReply("unused") }, "/quiz", { topic: 8 }, ({ response, responseBody, calls }) => {
+  await withRequest("quiz", { nemotronResult: nvidiaReply("unused") }, "/quiz", { topic: 8 }, ({ response, responseBody, calls }) => {
     assert.equal(response.status, 400);
     assert.equal(responseBody.field, "topic");
     assert.equal(calls.primary.length, 0);
     assert.equal(calls.nemotronClient, 0);
   });
 
-  const transientGeminiErrors = [
-    error({ name: "APIConnectionError" }),
-    error({ name: "TimeoutError" }),
-    error({ status: 408 }),
-    error({ status: 429 }),
-    error({ status: 503 }),
-  ];
-  for (const primaryResult of transientGeminiErrors) {
-    await withRequest("quiz", { primaryResult, nemotronResult: nvidiaReply(validQuiz("Nemotron")) }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
-      assert.equal(response.status, 200);
-      assert.deepEqual(responseBody, { quiz: validQuiz("Nemotron") });
-      assert.equal(calls.primary.length, 1);
-      assert.equal(calls.nemotron.length, 1);
-      assert.equal(calls.nemotronClient, 1);
-    });
-  }
-
-  for (const status of [400, 401, 403, 404, 422]) {
-    await withRequest("quiz", { primaryResult: error({ status }), nemotronResult: nvidiaReply("unused") }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
-      assert.equal(response.status, 500);
-      assert.deepEqual(responseBody, { error: "Quiz generation failed" });
-      assert.equal(calls.nemotronClient, 0, `Gemini HTTP ${status} must not initialize fallback`);
-    });
-  }
-
-  await withRequest("quiz", { primaryResult: { text: "", candidates: [{ finishReason: "SAFETY" }] }, nemotronResult: nvidiaReply("must not be used") }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
+  await withRequest("quiz", {
+    nemotronConfigError: Object.assign(new Error("missing"), { code: "NVIDIA_API_KEY_MISSING", providerCategory: "configuration" }),
+  }, "/quiz", { topic: quizTopic }, ({ response, responseBody, calls }) => {
     assert.equal(response.status, 500);
     assert.deepEqual(responseBody, { error: "Quiz generation failed" });
-    assert.equal(calls.nemotronClient, 0);
+    assert.equal(calls.primary.length, 0);
+    assert.equal(calls.nemotronClient, 1);
+    assert.equal(calls.nemotron.length, 0);
   });
 
   console.log("providerFallbackRoutes.test.js: all assertions passed");

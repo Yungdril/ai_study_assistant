@@ -1,14 +1,11 @@
 
 const express = require("express");
-const env = require("../config/env");
-const { getGeminiClient } = require("../services/geminiClient");
 const { QUIZ_SYSTEM_PROMPT } = require("../services/prompts");
 const { requireString, LIMITS, sendValidationError } = require("../utils/validation");
 const { getNemotronClient, getNemotronModel } = require("../services/nemotronClient");
 const {
   classifyProviderError,
   createProviderOutputError,
-  withProviderFallback,
 } = require("../services/providerFallback");
 
 const router = express.Router();
@@ -25,32 +22,14 @@ router.post("/quiz", async (req, res) => {
       throw error;
     }
 
-    const quiz = await withProviderFallback({
-      feature: "quiz",
-      primaryProvider: "gemini",
-      canFallback: () => !req.aborted && !res.destroyed,
-      primaryCall: async () => {
-        const ai = getGeminiClient();
-        const response = await ai.models.generateContent({
-          model: env.QUIZ_MODEL,
-          contents: `Topic: ${validatedTopic}`,
-          config: {
-            systemInstruction: QUIZ_SYSTEM_PROMPT,
-          },
-        });
-        return extractQuizText(response);
-      },
-      fallbackCall: async () => {
-        const completion = await getNemotronClient().chat.completions.create({
-          model: getNemotronModel(),
-          messages: [
-            { role: "system", content: QUIZ_SYSTEM_PROMPT },
-            { role: "user", content: `Topic: ${validatedTopic}` },
-          ],
-        }, { maxRetries: 0 });
-        return extractChatCompletionText(completion);
-      },
-    });
+    const completion = await getNemotronClient().chat.completions.create({
+      model: getNemotronModel(),
+      messages: [
+        { role: "system", content: QUIZ_SYSTEM_PROMPT },
+        { role: "user", content: `Topic: ${validatedTopic}` },
+      ],
+    }, { maxRetries: 0 });
+    const quiz = extractChatCompletionText(completion);
 
     res.json({
       quiz,
@@ -69,46 +48,6 @@ router.post("/quiz", async (req, res) => {
     });
   }
 });
-
-const SAFETY_FINISH_REASONS = new Set([
-  "SAFETY",
-  "RECITATION",
-  "BLOCKLIST",
-  "PROHIBITED_CONTENT",
-  "SPII",
-  "IMAGE_SAFETY",
-  "MODEL_ARMOR",
-]);
-
-function hasGeminiSafetyRefusal(response) {
-  const blockReason = response?.promptFeedback?.blockReason;
-  if (blockReason && blockReason !== "BLOCK_REASON_UNSPECIFIED") return true;
-  return response?.candidates?.some((candidate) =>
-    SAFETY_FINISH_REASONS.has(candidate?.finishReason)
-  ) || false;
-}
-
-function extractQuizText(response) {
-  const safetyRefusal = hasGeminiSafetyRefusal(response);
-  let text;
-  try {
-    text = response?.text;
-  } catch {
-    if (safetyRefusal) throw createProviderOutputError("safety_refusal");
-    throw createProviderOutputError("empty_response");
-  }
-
-  if (safetyRefusal) {
-    throw createProviderOutputError("safety_refusal");
-  }
-  if (typeof text !== "string" || !text.trim()) {
-    throw createProviderOutputError("empty_response");
-  }
-  if (!isUsableQuiz(text)) {
-    throw createProviderOutputError("unusable_response");
-  }
-  return text;
-}
 
 function extractChatCompletionText(completion) {
   const choice = completion?.choices?.[0];
