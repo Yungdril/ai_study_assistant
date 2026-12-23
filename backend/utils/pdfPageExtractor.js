@@ -94,13 +94,14 @@ function countUnicodeReplacementCharacters(pages) {
  * If that path fails, preserves the parser's flat output without inventing page
  * ranges. Callers can still process every available character safely.
  */
-async function extractPdfPages(dataBuffer, { pdfParseImpl = pdfParse } = {}) {
+async function extractPdfPages(dataBuffer, { pdfParseImpl = pdfParse, onParse } = {}) {
   const pages = [];
   const pageErrors = [];
   let pageNumber = 0;
   let pageAwareIssue = null;
 
   try {
+    onParse?.({ attempt: "page-aware" });
     const parsed = await pdfParseImpl(dataBuffer, {
       pagerender: async (pageData) => {
         pageNumber += 1;
@@ -137,6 +138,7 @@ async function extractPdfPages(dataBuffer, { pdfParseImpl = pdfParse } = {}) {
       unicodeReplacementCount: countUnicodeReplacementCharacters(pages),
     };
   } catch (pageAwareError) {
+    onParse?.({ attempt: "flat-fallback" });
     const parsed = await pdfParseImpl(dataBuffer);
     const text = typeof parsed.text === "string" ? parsed.text : "";
 

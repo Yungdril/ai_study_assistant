@@ -1,6 +1,5 @@
 const express = require("express");
 const fs = require("fs");
-const pdfParse = require("pdf-parse");
 const { groq, MODEL } = require("../services/groqClient");
 const env = require("../config/env");
 const { getGeminiClient } = require("../services/geminiClient");
@@ -14,6 +13,8 @@ const { extractPdfPages, getExtractedTextLength } = require("../utils/pdfPageExt
 const { chunkPdfPages } = require("../utils/pageAwareChunkText");
 const cleanupUpload = require("../utils/cleanupUpload");
 const { getPdfByteDiagnostics } = require("../utils/pdfUploadDiagnostics");
+const requestCorrelation = require("../middleware/requestCorrelation");
+const { parseFlashcardsResponse } = require("../utils/parseFlashcardsResponse");
 const handlePdfUpload = require("../middleware/handlePdfUpload");
 const { LIMITS } = require("../utils/validation");
 const router = express.Router();
@@ -159,6 +160,7 @@ router.post("/upload-pdf", handlePdfUpload, async (req, res) => {
 
 router.post(
   "/generate-flashcards",
+  requestCorrelation,
   handlePdfUpload,
   async (req, res) => {
     try {
@@ -167,14 +169,45 @@ router.post(
       }
 
       const dataBuffer = await fs.promises.readFile(req.file.path);
-      if (process.env.PDF_UPLOAD_DIAGNOSTICS === "true") {
-        console.info("PDF_UPLOAD_DIAGNOSTICS", getPdfByteDiagnostics(dataBuffer));
+      const diagnostics = getPdfByteDiagnostics(dataBuffer);
+      let extraction;
+      try {
+        extraction = await extractPdfPages(dataBuffer, {
+          onParse: ({ attempt }) => {
+            console.info("PDF_UPLOAD_DIAGNOSTICS", {
+              requestId: req.requestId,
+              parserAttempt: attempt,
+              ...diagnostics,
+            });
+            console.info("FLASHCARD PDF PARSE START", {
+              requestId: req.requestId,
+              parserAttempt: attempt,
+              byteLength: diagnostics.byteLength,
+            });
+          },
+        });
+      } catch (error) {
+        console.warn("FLASHCARD PDF PARSE FAILED", {
+          requestId: req.requestId,
+          code: error.code || "pdf_parse_failed",
+        });
+        return res.status(422).json({
+          error: "This PDF could not be read. Please save or export it again and retry.",
+        });
       }
-      const pdfData = await pdfParse(dataBuffer);
-      const extractedText = typeof pdfData.text === "string" ? pdfData.text : "";
+
+      const extractedText = extraction.pages
+        .map((page) => page.text || "")
+        .join("\n")
+        .trim();
       if (extractedText.length > LIMITS.extractedTextChars) {
         return res.status(413).json({
           error: "This PDF contains too much text to process safely.",
+        });
+      }
+      if (!extractedText.trim()) {
+        return res.status(422).json({
+          error: "This PDF has no readable text to turn into flashcards.",
         });
       }
 
@@ -190,33 +223,32 @@ router.post(
       });
 
       const rawResponse = completion.choices[0]?.message?.content;
-      if (typeof rawResponse !== "string" || !rawResponse.trim()) {
-        throw new Error("Groq returned an empty flashcard response");
-      }
-      const normalizedResponse = rawResponse
-        .trim()
-        .replace(/^```(?:json)?\s*/i, "")
-        .replace(/\s*```$/, "");
-      const flashcards = JSON.parse(normalizedResponse);
-      if (
-        !Array.isArray(flashcards)
-        || flashcards.length === 0
-        || flashcards.length > 100
-        || flashcards.some(
-          (card) => !card
-            || typeof card.question !== "string"
-            || typeof card.answer !== "string"
-            || !card.question.trim()
-            || !card.answer.trim()
-        )
-      ) {
-        throw new Error("Groq returned invalid flashcard data");
+      let flashcards;
+      try {
+        flashcards = parseFlashcardsResponse(rawResponse);
+      } catch (error) {
+        console.error("FLASHCARD AI OUTPUT INVALID", {
+          requestId: req.requestId,
+          code: error.code || "flashcards_invalid_output",
+        });
+        return res.status(502).json({
+          error: "Flashcards could not be generated right now. Please try again.",
+        });
       }
 
-      res.json({ flashcards });
+      console.info("FLASHCARD GENERATION SUCCEEDED", {
+        requestId: req.requestId,
+        cardCount: flashcards.length,
+      });
+      return res.json({ flashcards });
     } catch (error) {
-      console.error("FLASHCARD GENERATION ERROR:", error.code || error.message);
-      res.status(500).json({ error: "Flashcard generation failed" });
+      console.error("FLASHCARD GENERATION ERROR", {
+        requestId: req.requestId,
+        code: error.code || "flashcard_generation_failed",
+      });
+      return res.status(502).json({
+        error: "Flashcards could not be generated right now. Please try again.",
+      });
     } finally {
       if (req.file) cleanupUpload(req.file.path);
     }

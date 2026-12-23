@@ -24,6 +24,10 @@ const tests = [
   "./validation.test.js",
   "./validatePdf.test.js",
   "./requireValidPdf.test.js",
+  "./pdfUploadDiagnostics.test.js",
+  "./parseFlashcardsResponse.test.js",
+  "./pdfPageExtractorDiagnostics.test.js",
+  "./flashcardPdfIntegration.test.js",
   "./pdfHierarchicalSummarizer.test.js",
   "./pageAwareChunkText.test.js",
   "./pdfRoutesCompatibility.test.js",
@@ -37,7 +41,9 @@ async function main() {
   for (const test of tests) {
     try {
       const result = require(test);
-      if (result && typeof result.then === "function") {
+      if (typeof result === "function") {
+        await result();
+      } else if (result && typeof result.then === "function") {
         await result;
       }
     } catch (error) {

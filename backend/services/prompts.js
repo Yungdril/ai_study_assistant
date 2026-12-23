@@ -107,7 +107,9 @@ MATHEMATICAL NOTATION MUST BE PRESERVED THROUGH COMBINATION:
 const FLASHCARDS_SYSTEM_PROMPT = `
 Generate study flashcards.
 
-Return ONLY JSON format like this:
+Return ONLY a valid JSON array containing 1 to 100 objects. Every object must
+have exactly two non-empty string fields, "question" and "answer". Do not include
+Markdown fences, commentary, or any text outside the JSON array.
 
 [
   {

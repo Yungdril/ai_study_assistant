@@ -19,6 +19,7 @@ async function run() {
   const filePath = path.join(tempDir, "test.pdf");
   fs.writeFileSync(filePath, "%PDF fixture");
   const aiCalls = [];
+  const parserInputs = [];
   let summaryRequests = 0;
   const uploadMiddleware = (req, _res, next) => {
     req.file = { path: filePath, originalname: "test.pdf" };
@@ -26,7 +27,6 @@ async function run() {
   };
 
   withMockedModule("../middleware/handlePdfUpload", uploadMiddleware, originals);
-  withMockedModule("pdf-parse", async () => ({ text: "cards source material", numpages: 1 }), originals);
   withMockedModule("../services/groqClient", {
     groq: { chat: { completions: { create: async (payload) => {
       aiCalls.push(payload);
@@ -38,12 +38,15 @@ async function run() {
     getGeminiClient: () => ({ models: { generateContent: async () => ({ text: "summary" }) } }),
   }, originals);
   withMockedModule("../utils/pdfPageExtractor", {
-    extractPdfPages: async () => ({
-      pages: [{ pageNumber: 1, text: "source material", extractionStatus: "extracted" }],
-      pageCount: 1,
-      pageAware: true,
-      extractionStatus: "complete",
-    }),
+    extractPdfPages: async (buffer) => {
+      parserInputs.push(Buffer.from(buffer));
+      return {
+        pages: [{ pageNumber: 1, text: "source material", extractionStatus: "extracted" }],
+        pageCount: 1,
+        pageAware: true,
+        extractionStatus: "complete",
+      };
+    },
     getExtractedTextLength: (pages) => pages.reduce((total, page) => total + page.text.length, 0),
   }, originals);
   withMockedModule("../utils/pageAwareChunkText", {
@@ -110,6 +113,11 @@ async function run() {
       const cardsRes = await fetch(`${baseUrl}/generate-flashcards`, { method: "POST" });
       assert.equal(cardsRes.status, 200);
       assert.deepEqual(await cardsRes.json(), { flashcards: [{ question: "Q", answer: "A" }] });
+      assert.deepEqual(
+        parserInputs.at(-1),
+        fs.readFileSync(filePath),
+        "the full received PDF bytes are forwarded unchanged to the page-aware parser"
+      );
       assert.equal(aiCalls.length, 1, "flashcard generation continues using Groq");
       console.log("pdfRoutesCompatibility.test.js: all assertions passed");
     } finally {
