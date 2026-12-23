@@ -35,6 +35,9 @@ router.post("/quiz", async (req, res) => {
         { role: "system", content: QUIZ_SYSTEM_PROMPT },
         { role: "user", content: `Topic: ${validatedTopic}` },
       ],
+      stream: false,
+      max_tokens: 1024,
+      chat_template_kwargs: { enable_thinking: false },
     }, { maxRetries: 0 });
     const quiz = extractChatCompletionText(completion);
 

@@ -240,6 +240,9 @@ async function run() {
         { role: "system", content: QUIZ_SYSTEM_PROMPT },
         { role: "user", content: `Topic: ${quizTopic}` },
       ],
+      stream: false,
+      max_tokens: 1024,
+      chat_template_kwargs: { enable_thinking: false },
     });
     assert.deepEqual(calls.nemotron[0].options, { maxRetries: 0 });
   });
